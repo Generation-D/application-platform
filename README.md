@@ -26,6 +26,15 @@ Jahreswerte und SMTP.
 
 - Make sure you have **Docker** running on your machine.
 - Select/enable the right Supabase credentials in `frontend/.env` (LocalDB/ TestDB).
+- Locally, `SMTP_HOST=host.docker.internal` and `SMTP_PORT=54325` send all
+  emails (app and Supabase Auth) to Mailpit. On Linux, make that name resolve
+  on the host once:
+
+  ```bash
+  echo "127.0.0.1 host.docker.internal" | sudo tee -a /etc/hosts
+  ```
+
+  Docker Desktop (Windows, macOS) adds it automatically.
 
 ### 2. Startup & Reset Supabase
 
@@ -136,6 +145,16 @@ supabase link
 ```bash
 supabase db reset --linked --no-seed
 ```
+
+#### Migrations
+
+Every competition year starts from an empty database, so
+`supabase/migrations/20261127000000_baseline.sql` describes the complete schema
+(tables, constraints, RLS, functions, storage) in its final state. Edit the
+baseline directly between competition years. During a running year, add small
+additional migrations on top instead, because the database then holds real data.
+Access rules are covered by `supabase/tests/database/access_matrix.test.sql`
+(`npx supabase test db`); extend it with every policy change.
 
 ### 3. Load Configurations and Texts to Remote / Staging
 

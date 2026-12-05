@@ -18,7 +18,10 @@ import {
   getApplicationIdOfCurrentUser,
   getCurrentUser,
 } from "./answers/answers";
-import { getSupabaseCookiesUtilClient } from "@/supabase-utils/cookiesUtilClient";
+import {
+  getSupabaseCookiesUtilClient,
+  getSupabaseServiceRoleClient,
+} from "@/supabase-utils/cookiesUtilClient";
 
 import { createLogger } from "@/logger/logger";
 import { ShortTextQuestionTypeExtraProps } from "@/components/questiontypes/shorttext_questiontype";
@@ -406,7 +409,7 @@ async function getConditionalQuestion(
     .select(
       `
     *,
-    conditional_question_choice_table(*),
+    conditional_question_table(conditional_question_choice_table(*)),
     answer_table(answerid)
   `,
     )
@@ -424,7 +427,10 @@ async function getConditionalQuestion(
       questiontype: QuestionType.Conditional,
       params: {
         answerid: questionData.answer_table[0]?.answerid,
-        choices: questionData.conditional_question_choice_table.map((c) => ({
+        choices: (
+          questionData.conditional_question_table
+            ?.conditional_question_choice_table ?? []
+        ).map((c) => ({
           choiceid: c.choiceid,
           choicevalue: c.choicevalue,
           questions: [],
@@ -615,7 +621,8 @@ export async function fetch_answer_table(
 }
 
 export async function fetch_first_phase_over(): Promise<boolean> {
-  const supabase = await getSupabaseCookiesUtilClient();
+  // Signed-out visitors need the deadline, but anon has no access to phase_table.
+  const supabase = getSupabaseServiceRoleClient();
   const { data: phaseData, error: phaseError } = await supabase
     .from("phase_table")
     .select("enddate")

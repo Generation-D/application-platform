@@ -17,7 +17,12 @@ export async function sendEmail(
     }
     const host = process.env.SMTP_HOST;
     const port = Number(process.env.SMTP_PORT);
-    const isLocalSmtp = ["127.0.0.1", "localhost", "::1"].includes(host);
+    const isLocalSmtp = [
+      "127.0.0.1",
+      "localhost",
+      "::1",
+      "host.docker.internal",
+    ].includes(host);
     const smtpUser =
       process.env.SMTP_USER || (isLocalSmtp ? undefined : process.env.EMAIL);
     const smtpPassword =
