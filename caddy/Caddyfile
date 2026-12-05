@@ -2,6 +2,11 @@
     encode zstd gzip
     root * /srv/public
 
+    # Bypasses the closed/down pages so deploy health checks see the real app status.
+    handle /api/health {
+        reverse_proxy frontend:3000
+    }
+
     # Uncomment the handle block below when the phase is over:
     # handle {
     #     try_files /closed.html =503

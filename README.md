@@ -351,60 +351,34 @@ exit 0
 6. Navigate back: `cd ../../`
 7. Test your git Hook: `git push`
 
-## Frontend Deployment
+## Deployment
 
-1. Prerequisites:
+Deployments run through GitHub Actions (`.github/workflows/_deploy.yml`). Each run builds the frontend and Caddy images, pushes them to GHCR as `<commit-sha>-<environment>` and `<commit-sha>-caddy`, and starts them on the server over SSH with `docker compose`. Afterwards it checks `https://<DOMAIN>/api/health`; if that fails, the frontend is rolled back to the image that ran before. Database migrations are not part of the deployment yet.
 
-- Ubuntu Server with Docker Image and Docker Compose
-- 2 URLs (one for Frontend and one for your proxy)
+| Environment  | Trigger                                                                                                  |
+| ------------ | -------------------------------------------------------------------------------------------------------- |
+| `test`       | Every push to `main`, or manually via **Actions → Deploy Testing** with any branch, tag or commit SHA    |
+| `production` | Publishing a GitHub release (pre-releases are skipped), e.g. `gh release create v1.2.0 --generate-notes` |
 
-2. Set URLs to IP Adresses:
+To roll back production, re-run the **Deploy Production** run of an earlier release.
 
-- Frontend URL (e.g. bewerbung.generation-d.org)
-- Proxy/Nginx URL (e.g. bewerbung-proxy.generation-d.org)
-- Set A -> IPv4 and AAAA -> IPv6
+### Configuration
 
-3. Create and copy files from repository into server:
+Each GitHub environment (`test`, `production`) needs:
 
-- custom-nginx.conf
-- docker-compose.yml (change the docker image name, if not prd)
+- Variable `DOMAIN`: the bare domain, e.g. `bewerbung-test.generation-d.org`
+- Secrets `DEPLOY_HOST`, `DEPLOY_SSH_KEY`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `NEXT_PUBLIC_LOGFLARE_API_TOKEN`, `NEXT_PUBLIC_LOGFLARE_CLIENT_TOKEN`
 
-4. Login into Github Container Registry:
-   https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry
+`DEPLOY_USER`, `NEXT_PUBLIC_TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` and `SMTP_*` can stay repository secrets; an environment secret with the same name overrides them.
 
-5. Call docker compose up -d (make sure the api keys are set to the e.g. supabase instance you want to use: https://github.com/Generation-D/application-platform/settings/secrets/actions)
+### Server prerequisites
 
-6. Setup Nginx
+- Docker with the Compose plugin, reachable over SSH by `DEPLOY_USER` with `DEPLOY_SSH_KEY`
+- Ports 80 and 443 free for Caddy, which also obtains the TLS certificate for `DOMAIN`
+- DNS A/AAAA records for `DOMAIN` pointing to the server
 
-- Go to YOUR_IP:81
-- Default Credentials:
-  - email: admin@example.com
-  - password: changeme
-- Update Credentials
-- Check on a page, like https://dnschecker.org/ if your A and AAAA entries are already set for both URLs, if not wait, else proceed
-- Go to Dashboard -> Proxy Hosts
-- Add first Proxy Host:
-  - Details:
-    - Domain Names=YOUR_PROXY_DOMAIN (e.g. `bewerbung-proxy.generation-d.org`, no protocoll/port)
-    - Forward Hostname/IP=`127.0.0.1`
-    - Forward Port=`81`
-    - Block Common Exploits: On
-  - SSL:
-    - Request a new SSL Certificate
-    - Force SSL: On
-    - HTTP/2 Support: On
-    - HSTS Enabled: On
-    - Agree to Terms of Service
-- Add Second Proxy Host:
-  - Details:
-    - Domain Names=YOUR_FRONTEND_DOMAIN (e.g. `bewerbung.generation-d.org`, no protocoll/port)
-    - Forward Hostname/IP=`frontend`
-    - Forward Port=`3000`
-    - Block Common Exploits: On
-    - Websockets Support: On
-  - SSL:
-    - Request a new SSL Certificate
-    - Force SSL: On
-    - HTTP/2 Support: On
-    - HSTS Enabled: On
-    - Agree to Terms of Service
+The server needs no repository checkout and no GHCR login; the workflow passes its short-lived token along with each pull.
+
+### Closing the application
+
+To show the closed page after a phase, uncomment the `handle` block in `caddy/Caddyfile` and deploy. `/api/health` stays reachable so deployments can still be verified.

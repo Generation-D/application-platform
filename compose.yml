@@ -33,6 +33,7 @@ services:
     build:
       context: .
       target: reverse_proxy
+    image: "ghcr.io/generation-d/application-platform:${CADDY_TAG:-caddy}"
     restart: unless-stopped
     ports:
       - "80:80"
