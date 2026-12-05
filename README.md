@@ -353,32 +353,62 @@ exit 0
 
 ## Deployment
 
-Deployments run through GitHub Actions (`.github/workflows/_deploy.yml`). Each run builds the frontend and Caddy images, pushes them to GHCR as `<commit-sha>-<environment>` and `<commit-sha>-caddy`, and starts them on the server over SSH with `docker compose`. Afterwards it checks `https://<DOMAIN>/api/health`; if that fails, the frontend is rolled back to the image that ran before. Database migrations are not part of the deployment yet.
+Deployments run through GitHub Actions. Test and production share one workflow (`.github/workflows/_deploy.yml`), which:
 
-| Environment  | Trigger                                                                                                  |
-| ------------ | -------------------------------------------------------------------------------------------------------- |
-| `test`       | Every push to `main`, or manually via **Actions → Deploy Testing** with any branch, tag or commit SHA    |
-| `production` | Publishing a GitHub release (pre-releases are skipped), e.g. `gh release create v1.2.0 --generate-notes` |
+1. builds the frontend image with the environment's `NEXT_PUBLIC_*` values (Next.js inlines them at build time, so an image only works in the environment it was built for) and the Caddy image with `caddy/Caddyfile` baked in,
+2. pushes both to GHCR as `<commit-sha>-<environment>` and `<commit-sha>-caddy`,
+3. pulls and starts them on the server over SSH with `docker compose -f compose.yml -f compose.server.yml`,
+4. polls `https://<DOMAIN>/api/health` for up to 2.5 minutes and, if the app does not become healthy, rolls the frontend back to the image that ran before.
 
-To roll back production, re-run the **Deploy Production** run of an earlier release.
+Database migrations, `process:config` and `sync:texts` are **not** part of the deployment; run them separately as described in [Remote DB Workflow](#remote-db-workflow). A rollback only replaces the frontend image, so keep migrations compatible with the previous release.
 
-### Configuration
+### Deploying to test
 
-Each GitHub environment (`test`, `production`) needs:
+- Every push to `main` deploys to test automatically.
+- To deploy anything else, open **Actions → Deploy Testing → Run workflow** and enter a branch, tag or commit SHA.
 
-- Variable `DOMAIN`: the bare domain, e.g. `bewerbung-test.generation-d.org`
-- Secrets `DEPLOY_HOST`, `DEPLOY_SSH_KEY`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `NEXT_PUBLIC_LOGFLARE_API_TOKEN`, `NEXT_PUBLIC_LOGFLARE_CLIENT_TOKEN`
+### Releasing to production
 
-`DEPLOY_USER`, `NEXT_PUBLIC_TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` and `SMTP_*` can stay repository secrets; an environment secret with the same name overrides them.
+Production deploys when a GitHub release is published. Pre-releases are skipped, so you can publish one to prepare notes without deploying.
 
-### Server prerequisites
+```bash
+git switch main && git pull
+gh release create v1.2.0 --generate-notes
+```
 
-- Docker with the Compose plugin, reachable over SSH by `DEPLOY_USER` with `DEPLOY_SSH_KEY`
-- Ports 80 and 443 free for Caddy, which also obtains the TLS certificate for `DOMAIN`
-- DNS A/AAAA records for `DOMAIN` pointing to the server
+Or use **Releases → Draft a new release** on GitHub, create a new tag such as `v1.2.0` on `main` and publish it. Follow the run under **Actions → Deploy Production**.
 
-The server needs no repository checkout and no GHCR login; the workflow passes its short-lived token along with each pull.
+To roll back, open the **Deploy Production** run of an earlier release and choose **Re-run all jobs**.
+
+### Health check
+
+`GET /api/health` returns `{"status":"ok"}` when the app can reach Supabase and `503` otherwise. Caddy routes it past the closed and down pages, so it always reflects the real app status.
 
 ### Closing the application
 
-To show the closed page after a phase, uncomment the `handle` block in `caddy/Caddyfile` and deploy. `/api/health` stays reachable so deployments can still be verified.
+To show the closed page after a phase, uncomment the `handle` block in `caddy/Caddyfile` and deploy. Editing the Caddyfile on the server has no effect, because it is part of the Caddy image.
+
+### First-time setup
+
+#### GitHub
+
+Under **Settings → Environments**, create `test` and `production`. Each needs:
+
+- Variable `DOMAIN`: the bare domain without protocol, e.g. `bewerbung-test.generation-d.org`
+- Secrets:
+  - `DEPLOY_HOST`, `DEPLOY_SSH_KEY`: server address and private SSH key
+  - `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`: that environment's Supabase project
+  - `NEXT_PUBLIC_LOGFLARE_API_TOKEN`, `NEXT_PUBLIC_LOGFLARE_CLIENT_TOKEN`
+
+`DEPLOY_USER`, `NEXT_PUBLIC_TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` and `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` can be repository secrets shared by both environments. An environment secret with the same name overrides a repository secret.
+
+For `production`, restrict **Deployment branches and tags** to tags matching `v*` and optionally add required reviewers, so every release waits for approval.
+
+#### Server
+
+- Docker with the Compose plugin
+- A user (`DEPLOY_USER`) that can run Docker and log in over SSH with `DEPLOY_SSH_KEY`
+- Ports 80 and 443 free; Caddy terminates TLS and obtains the certificate for `DOMAIN` itself
+- DNS A/AAAA records for `DOMAIN` pointing to the server
+
+The server needs no repository checkout, `.env` file or GHCR login: the workflow sends the compose configuration and environment over SSH, and the registry credentials are the workflow's short-lived `GITHUB_TOKEN`. Caddy's certificates live in the `caddy_data` volume and survive deployments.
