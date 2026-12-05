@@ -31,7 +31,16 @@ jobs:
     env:
       DOMAIN: ${{ vars.DOMAIN }}
       DEPLOY_ENV: ${{ inputs.environment }}
+      PORTAL_MODE: ${{ vars.PORTAL_MODE || 'open' }}
     steps:
+      # Caddy refuses to start with any other value, so fail before touching the server.
+      - name: Check portal mode
+        run: |
+          case "$PORTAL_MODE" in
+            open|closed) echo "Portal mode: $PORTAL_MODE" ;;
+            *) echo "::error::PORTAL_MODE must be open or closed, got '$PORTAL_MODE'"; exit 1 ;;
+          esac
+
       - name: Checkout code
         uses: actions/checkout@v7
         with:
@@ -56,6 +65,7 @@ jobs:
 
       # NEXT_PUBLIC_* values are inlined at build time, so every image is tied to one environment.
       - name: Build and push frontend
+        if: env.PORTAL_MODE == 'open'
         uses: docker/build-push-action@v7
         with:
           context: .
@@ -92,6 +102,7 @@ jobs:
           echo "DOCKER_HOST=ssh://${{ secrets.DEPLOY_USER }}@$DEPLOY_HOST" >> "$GITHUB_ENV"
 
       - name: Remember running frontend image
+        if: env.PORTAL_MODE == 'open'
         run: |
           previous=$(docker inspect frontend --format '{{.Config.Image}}' 2>/dev/null || true)
           echo "PREVIOUS_TAG=${previous##*:}" >> "$GITHUB_ENV"
@@ -112,11 +123,18 @@ jobs:
           TURNSTILE_SECRET_KEY: ${{ secrets.TURNSTILE_SECRET_KEY }}
         run: |
           compose="docker compose -f compose.yml -f compose.server.yml"
-          $compose pull
-          $compose up -d --no-build --remove-orphans
+          if [ "$PORTAL_MODE" = closed ]; then
+            $compose pull caddy
+            $compose up -d --no-build --remove-orphans caddy
+            $compose rm --stop --force frontend
+          else
+            $compose pull
+            $compose up -d --no-build --remove-orphans
+          fi
 
       - name: Health check
         id: health
+        if: env.PORTAL_MODE == 'open'
         run: |
           for i in $(seq 1 30); do
             if curl -fsS --max-time 5 "https://$DOMAIN/api/health" | grep -q '"status":"ok"'; then
@@ -126,6 +144,20 @@ jobs:
             sleep 5
           done
           echo "::error::$DOMAIN is not healthy after deploying $IMAGE_TAG"
+          exit 1
+
+      # Without Accept-Encoding, Caddy serves the file unchanged, so it must match byte for byte.
+      - name: Check closed page
+        if: env.PORTAL_MODE == 'closed'
+        run: |
+          for i in $(seq 1 30); do
+            if curl -fsS --max-time 5 "https://$DOMAIN/" | cmp -s - caddy/closed.html; then
+              echo "Closed page is served"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::$DOMAIN does not serve the closed page"
           exit 1
 
       # Only the app is rolled back; database migrations are not undone.

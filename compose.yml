@@ -43,6 +43,7 @@ services:
       - caddy_config:/config
     environment:
       - DOMAIN=${DOMAIN}
+      - PORTAL_MODE=${PORTAL_MODE:-open}
 
 volumes:
   caddy_data:

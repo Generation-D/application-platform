@@ -378,15 +378,22 @@ gh release create v1.2.0 --generate-notes
 
 Or use **Releases → Draft a new release** on GitHub, create a new tag such as `v1.2.0` on `main` and publish it. Follow the run under **Actions → Deploy Production**.
 
-To roll back, open the **Deploy Production** run of an earlier release and choose **Re-run all jobs**.
+To roll back, open **Actions → Deploy Production → Run workflow**, choose the earlier release's tag under **Use workflow from → Tags** and run it. Manual runs from a branch are skipped.
 
 ### Health check
 
-`GET /api/health` returns `{"status":"ok"}` when the app can reach Supabase and `503` otherwise. Caddy routes it past the closed and down pages, so it always reflects the real app status.
+`GET /api/health` returns `{"status":"ok"}` when the app can reach Supabase and `503` otherwise. Caddy routes it past the down page, so it reflects the real app status.
 
-### Closing the application
+### Closing the portal
 
-To show the closed page after a phase, uncomment the `handle` block in `caddy/Caddyfile` and deploy. Editing the Caddyfile on the server has no effect, because it is part of the Caddy image.
+Between competitions the portal can be closed: Caddy then serves `caddy/closed.html` for every path and the frontend container is not running.
+
+1. In **Settings → Environments → production**, set the variable `PORTAL_MODE` to `closed`.
+2. Open **Actions → Deploy Production → Run workflow**, choose the current release's tag under **Use workflow from → Tags** and run it.
+
+The deployment stops the frontend, starts Caddy in closed mode and checks that the closed page is served. To reopen, set `PORTAL_MODE` to `open` and run the workflow again, or publish a new release. The mode is read on every deployment, so releases published while the portal is closed keep it closed. The same works for `test`.
+
+To change the closed page, edit `caddy/closed.html` and deploy; the page is part of the Caddy image, so editing it on the server has no effect.
 
 ### First-time setup
 
@@ -395,6 +402,7 @@ To show the closed page after a phase, uncomment the `handle` block in `caddy/Ca
 Under **Settings → Environments**, create `test` and `production`. Each needs:
 
 - Variable `DOMAIN`: the bare domain without protocol, e.g. `bewerbung-test.generation-d.org`
+- Variable `PORTAL_MODE` (optional): `open` (default) or `closed`, see [Closing the portal](#closing-the-portal)
 - Secrets:
   - `DEPLOY_HOST`, `DEPLOY_SSH_KEY`: server address and private SSH key
   - `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`: that environment's Supabase project
