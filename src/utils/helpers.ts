@@ -52,19 +52,20 @@ export function calcPhaseStatus(phaseStart: string, phaseEnd: string) {
   return "ENDED";
 }
 
-export function isValidPassword(password: string): boolean {
-  const LengthRegex = /^.{8,72}$/;
-  const upperCaseRegex = /[A-Z]/;
-  const lowerCaseRegex = /[a-z]/;
-  const numberRegex = /[0-9]/;
-  const specialCharRegex = /[^A-Za-z0-9]/;
+export const passwordRequirements: {
+  text: string;
+  test: (password: string) => boolean;
+}[] = [
+  { text: "8 bis 72 Zeichen", test: (pw) => pw.length >= 8 && pw.length <= 72 },
+  { text: "Ein Großbuchstabe", test: (pw) => /[A-Z]/.test(pw) },
+  { text: "Ein Kleinbuchstabe", test: (pw) => /[a-z]/.test(pw) },
+  { text: "Eine Zahl", test: (pw) => /[0-9]/.test(pw) },
+  { text: "Ein Sonderzeichen", test: (pw) => /[^A-Za-z0-9]/.test(pw) },
+];
 
-  return (
-    LengthRegex.test(password) &&
-    upperCaseRegex.test(password) &&
-    lowerCaseRegex.test(password) &&
-    numberRegex.test(password) &&
-    specialCharRegex.test(password)
+export function isValidPassword(password: string): boolean {
+  return passwordRequirements.every((requirement) =>
+    requirement.test(password),
   );
 }
 
