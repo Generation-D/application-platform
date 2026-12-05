@@ -100,14 +100,11 @@ const MultipleChoiceQuestionType: React.FC<MultipleChoiceQuestionTypeProps> = ({
     if (!iseditable) {
       return;
     }
-    if (answer === choice.choiceid) {
-      await withSaveFeedback(saveMultipleChoiceAnswer("", questionid));
-      updateAnswerState("");
-    } else {
-      await withSaveFeedback(
-        saveMultipleChoiceAnswer(choice.choiceid, questionid),
-      );
-      updateAnswerState(choice.choiceid);
+    const newAnswer = answer === choice.choiceid ? "" : choice.choiceid;
+    if (
+      await withSaveFeedback(saveMultipleChoiceAnswer(newAnswer, questionid))
+    ) {
+      updateAnswerState(newAnswer);
     }
   };
 
@@ -143,10 +140,12 @@ const MultipleChoiceQuestionType: React.FC<MultipleChoiceQuestionTypeProps> = ({
         (choice) => choice,
       );
     }
-    await withSaveFeedback(
-      saveMultipleChoiceAnswer(newChoices.join(", "), questionid),
-    );
-    updateAnswerState(newChoices.join(", "));
+    const newAnswer = newChoices.join(", ");
+    if (
+      await withSaveFeedback(saveMultipleChoiceAnswer(newAnswer, questionid))
+    ) {
+      updateAnswerState(newAnswer);
+    }
   };
   return (
     <QuestionTypes

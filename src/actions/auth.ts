@@ -10,6 +10,7 @@ import {
   getSupabaseServiceRoleClient,
 } from "@/supabase-utils/cookiesUtilClient";
 import { createLogger } from "@/logger/logger";
+import { fetch_first_phase_over } from "@/actions/phase";
 import { messageType } from "@/components/forms/signin-form";
 import { SignUpFormState } from "@/components/forms/signup-form";
 
@@ -60,6 +61,12 @@ export async function signUpUser(
     log.debug("Passwords don't match");
     return { message: `Passwörter stimmen nicht überein!`, status: "ERROR" };
   }
+  if (!(await fetch_first_phase_over())) {
+    return {
+      message: "Die Registrierung ist bereits geschlossen.",
+      status: "ERROR",
+    };
+  }
   try {
     const supabase = await getSupabaseCookiesUtilClient();
     const { data: userData, error: userError } = await supabase.auth.signUp({
@@ -89,14 +96,12 @@ export async function signUpUser(
     }
     const supabaseAdmin = getSupabaseServiceRoleClient();
     const sendData = { userid: userData!.user!.id };
+    // A repeated signup for an unconfirmed email returns the existing user, whose application may already exist.
     const { error: applicationError } = await supabaseAdmin
       .from("application_table")
-      .insert(sendData);
+      .upsert(sendData, { onConflict: "userid", ignoreDuplicates: true });
     if (applicationError) {
       log.error(JSON.stringify(applicationError));
-      const { error: rollbackError } =
-        await supabaseAdmin.auth.admin.deleteUser(userData!.user!.id);
-      if (rollbackError) log.error(JSON.stringify(rollbackError));
       return {
         message: "Etwas ist schief gelaufen, bitte probiere es nocheinmal.",
         status: "ERROR",

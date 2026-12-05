@@ -18,7 +18,10 @@ import {
   getApplicationIdOfCurrentUser,
   getCurrentUser,
 } from "./answers/answers";
-import { getSupabaseCookiesUtilClient } from "@/supabase-utils/cookiesUtilClient";
+import {
+  getSupabaseCookiesUtilClient,
+  getSupabaseServiceRoleClient,
+} from "@/supabase-utils/cookiesUtilClient";
 
 import { createLogger } from "@/logger/logger";
 import { ShortTextQuestionTypeExtraProps } from "@/components/questiontypes/shorttext_questiontype";
@@ -618,7 +621,8 @@ export async function fetch_answer_table(
 }
 
 export async function fetch_first_phase_over(): Promise<boolean> {
-  const supabase = await getSupabaseCookiesUtilClient();
+  // Signed-out visitors need the deadline, but anon has no access to phase_table.
+  const supabase = getSupabaseServiceRoleClient();
   const { data: phaseData, error: phaseError } = await supabase
     .from("phase_table")
     .select("enddate")

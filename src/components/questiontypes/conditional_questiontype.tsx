@@ -112,13 +112,18 @@ const ConditionalQuestionType: React.FC<ConditionalQuestionTypeProps> = ({
     updateAnswerState,
   ]);
 
+  const saveChoice = async (choiceid: string) => {
+    if (await withSaveFeedback(saveConditionalAnswer(choiceid, questionid))) {
+      updateAnswerState(choiceid);
+    }
+  };
+
   const handleChange = (choice: conditionalChoicesProps) => {
     if (!iseditable) {
       return;
     }
     if (answer === "") {
-      void withSaveFeedback(saveConditionalAnswer(choice.choiceid, questionid));
-      updateAnswerState(choice.choiceid);
+      void saveChoice(choice.choiceid);
       return;
     }
 
@@ -126,13 +131,11 @@ const ConditionalQuestionType: React.FC<ConditionalQuestionTypeProps> = ({
       dependingQuestions[choice.choiceid].length == 0 &&
       answer === choice.choiceid
     ) {
-      void withSaveFeedback(saveConditionalAnswer("", questionid));
-      updateAnswerState("");
+      void saveChoice("");
       return;
     }
     if (dependingQuestions[answer].length == 0) {
-      void withSaveFeedback(saveConditionalAnswer(choice.choiceid, questionid));
-      updateAnswerState(choice.choiceid);
+      void saveChoice(choice.choiceid);
       return;
     }
     if (answer === choice.choiceid) {
@@ -174,12 +177,14 @@ const ConditionalQuestionType: React.FC<ConditionalQuestionTypeProps> = ({
   const togglePopup = async () => {
     setPopupOpen(!isPopupOpen);
     setIsLoading(true);
-    await withSaveFeedback(
-      deleteAnswersOfQuestions(dependingQuestions[answer], applicationid),
-    );
-    resetDependingAnswers();
-    await withSaveFeedback(saveConditionalAnswer(choiceHelper, questionid));
-    updateAnswerState(choiceHelper);
+    if (
+      await withSaveFeedback(
+        deleteAnswersOfQuestions(dependingQuestions[answer], applicationid),
+      )
+    ) {
+      resetDependingAnswers();
+      await saveChoice(choiceHelper);
+    }
     setIsLoading(false);
   };
 

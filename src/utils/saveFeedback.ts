@@ -7,6 +7,12 @@ export function alertSaveFailed(error: unknown) {
   alert(error instanceof UserFacingError ? error.message : SAVE_FAILED_MESSAGE);
 }
 
-export function withSaveFeedback<T>(promise: Promise<T>) {
-  return promise.catch(alertSaveFailed);
+export function withSaveFeedback(promise: Promise<unknown>): Promise<boolean> {
+  return promise.then(
+    () => true,
+    (error) => {
+      alertSaveFailed(error);
+      return false;
+    },
+  );
 }
