@@ -1,12 +1,8 @@
-{$DOMAIN:localhost} {
-    encode zstd gzip
-    root * /srv/public
-
-    # Uncomment the handle block below when the phase is over:
-    # handle {
-    #     try_files /closed.html =503
-    #     file_server
-    # }
+(open) {
+    # Bypasses the down page so deploy health checks see the real app status.
+    handle /api/health {
+        reverse_proxy frontend:3000
+    }
 
     handle {
         reverse_proxy frontend:3000 {
@@ -17,6 +13,22 @@
             }
         }
     }
+}
+
+# Between competitions: the frontend container is not running.
+(closed) {
+    handle {
+        rewrite * /closed.html
+        file_server
+    }
+}
+
+{$DOMAIN:localhost} {
+    encode zstd gzip
+    root * /srv/public
+
+    # PORTAL_MODE is open or closed, set per GitHub environment.
+    import {$PORTAL_MODE:open}
 
     handle_errors {
         rewrite * /down.html

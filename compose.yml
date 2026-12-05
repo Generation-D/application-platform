@@ -25,7 +25,7 @@ services:
       SMTP_PASSWORD: ${SMTP_PASSWORD}
       TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY}
       SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY}
-    image: "ghcr.io/generation-d/application-platform:latest"
+    image: "ghcr.io/generation-d/application-platform:${IMAGE_TAG:-latest}"
     container_name: frontend
     extra_hosts:
       - "host.docker.internal:host-gateway"
@@ -33,6 +33,7 @@ services:
     build:
       context: .
       target: reverse_proxy
+    image: "ghcr.io/generation-d/application-platform:${CADDY_TAG:-caddy}"
     restart: unless-stopped
     ports:
       - "80:80"
@@ -42,6 +43,7 @@ services:
       - caddy_config:/config
     environment:
       - DOMAIN=${DOMAIN}
+      - PORTAL_MODE=${PORTAL_MODE:-open}
 
 volumes:
   caddy_data:

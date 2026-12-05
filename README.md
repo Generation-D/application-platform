@@ -351,60 +351,72 @@ exit 0
 6. Navigate back: `cd ../../`
 7. Test your git Hook: `git push`
 
-## Frontend Deployment
+## Deployment
 
-1. Prerequisites:
+Deployments run through GitHub Actions. Test and production share one workflow (`.github/workflows/_deploy.yml`), which:
 
-- Ubuntu Server with Docker Image and Docker Compose
-- 2 URLs (one for Frontend and one for your proxy)
+1. builds the frontend image with the environment's `NEXT_PUBLIC_*` values (Next.js inlines them at build time, so an image only works in the environment it was built for) and the Caddy image with `caddy/Caddyfile` baked in,
+2. pushes both to GHCR as `<commit-sha>-<environment>` and `<commit-sha>-caddy`,
+3. pulls and starts them on the server over SSH with `docker compose -f compose.yml -f compose.server.yml`,
+4. polls `https://<DOMAIN>/api/health` for up to 2.5 minutes and, if the app does not become healthy, rolls the frontend back to the image that ran before.
 
-2. Set URLs to IP Adresses:
+Database migrations, `process:config` and `sync:texts` are **not** part of the deployment; run them separately as described in [Remote DB Workflow](#remote-db-workflow). A rollback only replaces the frontend image, so keep migrations compatible with the previous release.
 
-- Frontend URL (e.g. bewerbung.generation-d.org)
-- Proxy/Nginx URL (e.g. bewerbung-proxy.generation-d.org)
-- Set A -> IPv4 and AAAA -> IPv6
+### Deploying to test
 
-3. Create and copy files from repository into server:
+- Every push to `main` deploys to test automatically.
+- To deploy anything else, open **Actions → Deploy Testing → Run workflow** and enter a branch, tag or commit SHA.
 
-- custom-nginx.conf
-- docker-compose.yml (change the docker image name, if not prd)
+### Releasing to production
 
-4. Login into Github Container Registry:
-   https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry
+Production deploys when a GitHub release is published. Pre-releases are skipped, so you can publish one to prepare notes without deploying.
 
-5. Call docker compose up -d (make sure the api keys are set to the e.g. supabase instance you want to use: https://github.com/Generation-D/application-platform/settings/secrets/actions)
+```bash
+git switch main && git pull
+gh release create v1.2.0 --generate-notes
+```
 
-6. Setup Nginx
+Or use **Releases → Draft a new release** on GitHub, create a new tag such as `v1.2.0` on `main` and publish it. Follow the run under **Actions → Deploy Production**.
 
-- Go to YOUR_IP:81
-- Default Credentials:
-  - email: admin@example.com
-  - password: changeme
-- Update Credentials
-- Check on a page, like https://dnschecker.org/ if your A and AAAA entries are already set for both URLs, if not wait, else proceed
-- Go to Dashboard -> Proxy Hosts
-- Add first Proxy Host:
-  - Details:
-    - Domain Names=YOUR_PROXY_DOMAIN (e.g. `bewerbung-proxy.generation-d.org`, no protocoll/port)
-    - Forward Hostname/IP=`127.0.0.1`
-    - Forward Port=`81`
-    - Block Common Exploits: On
-  - SSL:
-    - Request a new SSL Certificate
-    - Force SSL: On
-    - HTTP/2 Support: On
-    - HSTS Enabled: On
-    - Agree to Terms of Service
-- Add Second Proxy Host:
-  - Details:
-    - Domain Names=YOUR_FRONTEND_DOMAIN (e.g. `bewerbung.generation-d.org`, no protocoll/port)
-    - Forward Hostname/IP=`frontend`
-    - Forward Port=`3000`
-    - Block Common Exploits: On
-    - Websockets Support: On
-  - SSL:
-    - Request a new SSL Certificate
-    - Force SSL: On
-    - HTTP/2 Support: On
-    - HSTS Enabled: On
-    - Agree to Terms of Service
+To roll back, open **Actions → Deploy Production → Run workflow**, choose the earlier release's tag under **Use workflow from → Tags** and run it. Manual runs from a branch are skipped.
+
+### Health check
+
+`GET /api/health` returns `{"status":"ok"}` when the app can reach Supabase and `503` otherwise. Caddy routes it past the down page, so it reflects the real app status.
+
+### Closing the portal
+
+Between competitions the portal can be closed: Caddy then serves `caddy/closed.html` for every path and the frontend container is not running.
+
+1. In **Settings → Environments → production**, set the variable `PORTAL_MODE` to `closed`.
+2. Open **Actions → Deploy Production → Run workflow**, choose the current release's tag under **Use workflow from → Tags** and run it.
+
+The deployment stops the frontend, starts Caddy in closed mode and checks that the closed page is served. To reopen, set `PORTAL_MODE` to `open` and run the workflow again, or publish a new release. The mode is read on every deployment, so releases published while the portal is closed keep it closed. The same works for `test`.
+
+To change the closed page, edit `caddy/closed.html` and deploy; the page is part of the Caddy image, so editing it on the server has no effect.
+
+### First-time setup
+
+#### GitHub
+
+Under **Settings → Environments**, create `test` and `production`. Each needs:
+
+- Variable `DOMAIN`: the bare domain without protocol, e.g. `bewerbung-test.generation-d.org`
+- Variable `PORTAL_MODE` (optional): `open` (default) or `closed`, see [Closing the portal](#closing-the-portal)
+- Secrets:
+  - `DEPLOY_HOST`, `DEPLOY_SSH_KEY`: server address and private SSH key
+  - `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`: that environment's Supabase project
+  - `NEXT_PUBLIC_LOGFLARE_API_TOKEN`, `NEXT_PUBLIC_LOGFLARE_CLIENT_TOKEN`
+
+`DEPLOY_USER`, `NEXT_PUBLIC_TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` and `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` can be repository secrets shared by both environments. An environment secret with the same name overrides a repository secret.
+
+For `production`, restrict **Deployment branches and tags** to tags matching `v*` and optionally add required reviewers, so every release waits for approval.
+
+#### Server
+
+- Docker with the Compose plugin
+- A user (`DEPLOY_USER`) that can run Docker and log in over SSH with `DEPLOY_SSH_KEY`
+- Ports 80 and 443 free; Caddy terminates TLS and obtains the certificate for `DOMAIN` itself
+- DNS A/AAAA records for `DOMAIN` pointing to the server
+
+The server needs no repository checkout, `.env` file or GHCR login: the workflow sends the compose configuration and environment over SSH, and the registry credentials are the workflow's short-lived `GITHUB_TOKEN`. Caddy's certificates live in the `caddy_data` volume and survive deployments.
