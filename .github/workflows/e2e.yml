@@ -5,6 +5,10 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    # config.toml reads SMTP settings from env and rejects an unresolved port, even with SMTP disabled.
+    env:
+      SMTP_HOST: localhost
+      SMTP_PORT: "54325"
     steps:
       - uses: actions/checkout@v7
       - uses: supabase/setup-cli@v3
