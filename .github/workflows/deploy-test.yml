@@ -1,22 +1,81 @@
 name: Deploy Testing
 
 on:
+  push:
+    branches:
+      - main
   workflow_dispatch:
     inputs:
       branch:
-        description: "Branch to deploy"
+        description: "Branch, tag or commit SHA to deploy"
         required: true
         default: "main"
         type: string
 
+concurrency:
+  group: deploy-test
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/generation-d/application-platform
+  DOMAIN: "bewerbung-test.generation-d.org"
+
 jobs:
-  build-and-deploy:
+  build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.inputs.branch }}
+          ref: ${{ inputs.branch || github.sha }}
+
+      - name: Compute image tag
+        id: tag
+        run: echo "tag=$(git rev-parse HEAD)-test" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Login to GitHub Container Registry
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # NEXT_PUBLIC_* values are inlined at build time, so every image is tied to one environment.
+      - name: Build and push
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: ./Dockerfile
+          target: build
+          push: true
+          tags: ${{ env.IMAGE }}:${{ steps.tag.outputs.tag }}
+          build-args: |
+            NEXT_PUBLIC_SITE_URL=${{ secrets.NEXT_PUBLIC_SITE_URL_TST }}
+            NEXT_PUBLIC_SUPABASE_URL=${{ secrets.NEXT_PUBLIC_SUPABASE_URL_TST }}
+            NEXT_PUBLIC_SUPABASE_ANON_KEY=${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY_TST }}
+            NEXT_PUBLIC_LOGFLARE_API_TOKEN=${{ secrets.NEXT_PUBLIC_LOGFLARE_API_TOKEN_TST }}
+            NEXT_PUBLIC_LOGFLARE_CLIENT_TOKEN=${{ secrets.NEXT_PUBLIC_LOGFLARE_CLIENT_TOKEN_TST }}
+            NEXT_PUBLIC_TURNSTILE_SITE_KEY=${{ secrets.NEXT_PUBLIC_TURNSTILE_SITE_KEY }}
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.branch || github.sha }}
 
       - name: Setup SSH
         env:
@@ -30,19 +89,13 @@ jobs:
           echo "Host $DEPLOY_HOST" >> ~/.ssh/config
           echo "  IdentityFile ~/.ssh/deploy_key" >> ~/.ssh/config
 
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
-
-      - name: Build image locally
-        run: |
-          docker compose build
-
-      - name: Transfer image to server
-        env:
-          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
-          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST_TST }}
-        run: |
-          docker save 'ghcr.io/generation-d/application-platform:latest' | gzip | ssh "$DEPLOY_USER@$DEPLOY_HOST" 'gunzip | docker load'
+      # The remote daemon pulls with the credentials the local CLI sends, so the server stores none.
+      - name: Login to GitHub Container Registry
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Copy Caddyfile to server
         env:
@@ -55,6 +108,7 @@ jobs:
         env:
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST_TST }}
+          IMAGE_TAG: ${{ needs.build.outputs.tag }}
           NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL_TST }}
           NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY_TST }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY_TST }}
@@ -67,7 +121,23 @@ jobs:
           SMTP_USER: ${{ secrets.SMTP_USER }}
           SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
           TURNSTILE_SECRET_KEY: ${{ secrets.TURNSTILE_SECRET_KEY }}
-          DOMAIN: "bewerbung-test.generation-d.org"
         run: |
           export DOCKER_HOST="ssh://$DEPLOY_USER@$DEPLOY_HOST"
-          docker compose -f compose.yml -f compose.test.yml up -d --remove-orphans
+          compose="docker compose -f compose.yml -f compose.test.yml"
+          $compose pull frontend
+          # frontend also has a build section; building only caddy keeps it from being rebuilt on the server.
+          $compose build caddy
+          $compose up -d --remove-orphans
+
+      # Caddy may serve down.html with a 200 when the app fails, so check the body, not the status.
+      - name: Health check
+        run: |
+          for i in $(seq 1 30); do
+            if curl -fsS --max-time 5 "https://$DOMAIN/api/health" | grep -q '"status":"ok"'; then
+              echo "Healthy"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "Health check failed after deploying ${{ needs.build.outputs.tag }}"
+          exit 1
