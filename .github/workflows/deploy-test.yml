@@ -49,7 +49,7 @@ jobs:
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST_TST }}
         run: |
-          scp Caddyfile "$DEPLOY_USER@$DEPLOY_HOST:/home/core/Caddyfile"
+          scp caddy/Caddyfile "$DEPLOY_USER@$DEPLOY_HOST:/home/core/Caddyfile"
 
       - name: Deploy via Docker context
         env:
