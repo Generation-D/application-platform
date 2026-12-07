@@ -647,7 +647,8 @@ insert into storage.buckets (id, name, public)
 values ('evaluation-records', 'evaluation-records', false)
 on conflict (id) do nothing;
 
-create policy "users manage own objects" on storage.objects
+-- Limited to answer upload buckets: evaluation-records is service-role only, or applicants could plant matching.json.
+create policy "users manage own uploads" on storage.objects
   for all to authenticated
-  using (owner = (select auth.uid()))
-  with check (owner = (select auth.uid()));
+  using (owner = (select auth.uid()) and bucket_id ~ '^(image|pdf|video)-')
+  with check (owner = (select auth.uid()) and bucket_id ~ '^(image|pdf|video)-');

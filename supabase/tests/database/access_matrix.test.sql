@@ -1,5 +1,5 @@
 begin;
-select plan(46);
+select plan(48);
 
 create function pg_temp.applicant_a() returns uuid language sql immutable as $$ select 'a0000000-0000-0000-0000-00000000000a'::uuid $$;
 create function pg_temp.applicant_b() returns uuid language sql immutable as $$ select 'a0000000-0000-0000-0000-00000000000b'::uuid $$;
@@ -70,6 +70,8 @@ insert into public.short_text_answer_table (answerid, answertext) values
   (pg_temp.answer_a(), 'A'),
   (pg_temp.answer_b(), 'B');
 
+insert into storage.buckets (id, name, public) values ('image-' || pg_temp.question_1(), 'image-' || pg_temp.question_1(), false);
+
 insert into public.phase_assignment_table (phase_id, user_role_1_id, user_role_2_id) values
   (pg_temp.open_phase(), pg_temp.applicant_a(), pg_temp.reviewer()),
   (pg_temp.open_phase(), pg_temp.applicant_b(), pg_temp.reviewer_2());
@@ -135,6 +137,14 @@ select throws_ok(
 select throws_ok(
   $$ insert into storage.buckets (id, name, owner) values ('matrix-bucket', 'matrix-bucket', pg_temp.applicant_a()) $$,
   pg_temp.rls_violation(), null, 'applicant: cannot create storage buckets');
+select lives_ok(
+  $$ insert into storage.objects (bucket_id, name, owner)
+     values ('image-' || pg_temp.question_1(), pg_temp.applicant_a() || '_matrix.png', pg_temp.applicant_a()) $$,
+  'applicant: can upload own answer files');
+select throws_ok(
+  $$ insert into storage.objects (bucket_id, name, owner)
+     values ('evaluation-records', pg_temp.open_phase() || '/matching.json', pg_temp.applicant_a()) $$,
+  pg_temp.rls_violation(), null, 'applicant: cannot write evaluation records');
 reset role;
 
 select pg_temp.login(pg_temp.reviewer());
