@@ -11,7 +11,7 @@ interface AuthContainerProps {
 
 export default function AuthContainer({
   registrationStatus,
-}: AuthContainerProps) {
+}: Readonly<AuthContainerProps>) {
   const [isSignIn, setIsSignIn] = useState(true);
   const signUpPossible = registrationStatus === "open";
 

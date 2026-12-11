@@ -18,6 +18,7 @@ create function pg_temp.question_2() returns uuid language sql immutable as $$ s
 create function pg_temp.closed_question() returns uuid language sql immutable as $$ select 'c1000000-0000-0000-0000-000000000003'::uuid $$;
 create function pg_temp.closed_question_2() returns uuid language sql immutable as $$ select 'c1000000-0000-0000-0000-000000000004'::uuid $$;
 create function pg_temp.closed_answer_a() returns uuid language sql immutable as $$ select 'd0000000-0000-0000-0000-0000000000a3'::uuid $$;
+create function pg_temp.image_bucket() returns text language sql immutable as $$ select 'image-' || pg_temp.question_1() $$;
 create function pg_temp.answer_a() returns uuid language sql immutable as $$ select 'd0000000-0000-0000-0000-00000000000a'::uuid $$;
 create function pg_temp.answer_b() returns uuid language sql immutable as $$ select 'd0000000-0000-0000-0000-00000000000b'::uuid $$;
 create function pg_temp.new_answer_a() returns uuid language sql immutable as $$ select 'd0000000-0000-0000-0000-0000000000a2'::uuid $$;
@@ -77,7 +78,7 @@ insert into public.short_text_answer_table (answerid, answertext) values
   (pg_temp.answer_b(), 'B'),
   (pg_temp.closed_answer_a(), 'submitted');
 
-insert into storage.buckets (id, name, public) values ('image-' || pg_temp.question_1(), 'image-' || pg_temp.question_1(), false);
+insert into storage.buckets (id, name, public) values (pg_temp.image_bucket(), pg_temp.image_bucket(), false);
 
 insert into public.phase_assignment_table (phase_id, user_role_1_id, user_role_2_id) values
   (pg_temp.open_phase(), pg_temp.applicant_a(), pg_temp.reviewer()),
@@ -159,11 +160,11 @@ select throws_ok(
   pg_temp.rls_violation(), null, 'applicant: cannot create storage buckets');
 select lives_ok(
   $$ insert into storage.objects (bucket_id, name, owner)
-     values ('image-' || pg_temp.question_1(), pg_temp.applicant_a() || '_matrix.png', pg_temp.applicant_a()) $$,
+     values (pg_temp.image_bucket(), pg_temp.applicant_a() || '_matrix.png', pg_temp.applicant_a()) $$,
   'applicant: can upload own answer files');
 select throws_ok(
   $$ insert into storage.objects (bucket_id, name, owner)
-     values ('image-' || pg_temp.question_1(), pg_temp.applicant_b() || '_photo.png', pg_temp.applicant_a()) $$,
+     values (pg_temp.image_bucket(), pg_temp.applicant_b() || '_photo.png', pg_temp.applicant_a()) $$,
   pg_temp.rls_violation(), null, 'applicant: cannot take another applicant''s file name');
 select throws_ok(
   $$ insert into storage.objects (bucket_id, name, owner)
