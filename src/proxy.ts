@@ -47,11 +47,29 @@ export async function proxy(request: NextRequest) {
     .eq("userid", user.id)
     .maybeSingle();
 
-  // /403 is served instead of redirected to itself, which looped.
-  if (profileError || !profile) {
+  // /403 signs the user out, so a transient lookup failure must not land there.
+  if (profileError) {
     console.error(
-      `No profile for user ${user.id}: ${JSON.stringify(profileError)}`,
+      `Profile lookup failed for user ${user.id}: ${JSON.stringify(profileError)}`,
     );
+    const unavailable = new NextResponse(
+      "Der Dienst ist gerade nicht erreichbar. Bitte lade die Seite in ein paar Minuten neu.",
+      {
+        status: 503,
+        headers: {
+          "content-type": "text/plain; charset=utf-8",
+          "retry-after": "30",
+        },
+      },
+    );
+    response.value.cookies
+      .getAll()
+      .forEach((cookie) => unavailable.cookies.set(cookie));
+    return unavailable;
+  }
+  // /403 is served instead of redirected to itself, which looped.
+  if (!profile) {
+    console.error(`No profile for user ${user.id}`);
     return redirectTo("/403");
   }
   if (!profile.isactive) {

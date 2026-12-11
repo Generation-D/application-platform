@@ -1,5 +1,5 @@
 begin;
-select plan(48);
+select plan(53);
 
 create function pg_temp.applicant_a() returns uuid language sql immutable as $$ select 'a0000000-0000-0000-0000-00000000000a'::uuid $$;
 create function pg_temp.applicant_b() returns uuid language sql immutable as $$ select 'a0000000-0000-0000-0000-00000000000b'::uuid $$;
@@ -15,6 +15,9 @@ create function pg_temp.open_phase() returns uuid language sql immutable as $$ s
 create function pg_temp.finished_phase() returns uuid language sql immutable as $$ select 'c0000000-0000-0000-0000-000000000002'::uuid $$;
 create function pg_temp.question_1() returns uuid language sql immutable as $$ select 'c1000000-0000-0000-0000-000000000001'::uuid $$;
 create function pg_temp.question_2() returns uuid language sql immutable as $$ select 'c1000000-0000-0000-0000-000000000002'::uuid $$;
+create function pg_temp.closed_question() returns uuid language sql immutable as $$ select 'c1000000-0000-0000-0000-000000000003'::uuid $$;
+create function pg_temp.closed_question_2() returns uuid language sql immutable as $$ select 'c1000000-0000-0000-0000-000000000004'::uuid $$;
+create function pg_temp.closed_answer_a() returns uuid language sql immutable as $$ select 'd0000000-0000-0000-0000-0000000000a3'::uuid $$;
 create function pg_temp.answer_a() returns uuid language sql immutable as $$ select 'd0000000-0000-0000-0000-00000000000a'::uuid $$;
 create function pg_temp.answer_b() returns uuid language sql immutable as $$ select 'd0000000-0000-0000-0000-00000000000b'::uuid $$;
 create function pg_temp.new_answer_a() returns uuid language sql immutable as $$ select 'd0000000-0000-0000-0000-0000000000a2'::uuid $$;
@@ -61,14 +64,18 @@ insert into public.phase_table (phaseid, phasename, phaselabel, phaseorder, star
 
 insert into public.question_table (questionid, questiontype, questionorder, phaseid, mandatory, questiontext) values
   (pg_temp.question_1(), 'shortText', 0, pg_temp.open_phase(), false, 'Q1'),
-  (pg_temp.question_2(), 'shortText', 1, pg_temp.open_phase(), false, 'Q2');
+  (pg_temp.question_2(), 'shortText', 1, pg_temp.open_phase(), false, 'Q2'),
+  (pg_temp.closed_question(), 'shortText', 0, pg_temp.finished_phase(), false, 'Closed'),
+  (pg_temp.closed_question_2(), 'shortText', 1, pg_temp.finished_phase(), false, 'Closed 2');
 
 insert into public.answer_table (answerid, questionid, applicationid, created, lastupdated) values
   (pg_temp.answer_a(), pg_temp.question_1(), pg_temp.application_a(), now(), now()),
-  (pg_temp.answer_b(), pg_temp.question_1(), pg_temp.application_b(), now(), now());
+  (pg_temp.answer_b(), pg_temp.question_1(), pg_temp.application_b(), now(), now()),
+  (pg_temp.closed_answer_a(), pg_temp.closed_question(), pg_temp.application_a(), now(), now());
 insert into public.short_text_answer_table (answerid, answertext) values
   (pg_temp.answer_a(), 'A'),
-  (pg_temp.answer_b(), 'B');
+  (pg_temp.answer_b(), 'B'),
+  (pg_temp.closed_answer_a(), 'submitted');
 
 insert into storage.buckets (id, name, public) values ('image-' || pg_temp.question_1(), 'image-' || pg_temp.question_1(), false);
 
@@ -84,8 +91,8 @@ insert into public.phase_outcome_table (phase_id, user_id, outcome, reviewed_by)
 select pg_temp.login(pg_temp.applicant_a());
 
 select is((select count(*) from public.application_table), 1::bigint, 'applicant: reads only own application');
-select is((select count(*) from public.answer_table), 1::bigint, 'applicant: reads only own answers');
-select is((select count(*) from public.short_text_answer_table), 1::bigint, 'applicant: reads only own typed answers');
+select is((select count(*) from public.answer_table), 2::bigint, 'applicant: reads only own answers');
+select is((select count(*) from public.short_text_answer_table), 2::bigint, 'applicant: reads only own typed answers');
 select is((select count(*) from public.user_profiles_table), 1::bigint, 'applicant: reads only own profile');
 select is((select count(*) from public.question_table where phaseid = pg_temp.open_phase()), 2::bigint, 'applicant: reads questions');
 
@@ -128,6 +135,19 @@ select is_empty(
 select is_empty(
   $$ update public.question_table set questiontext = pg_temp.tampered() returning 1 $$,
   'applicant: cannot change questions');
+select throws_ok(
+  $$ insert into public.answer_table (questionid, applicationid, created, lastupdated)
+     values (pg_temp.closed_question_2(), pg_temp.application_a(), now(), now()) $$,
+  pg_temp.rls_violation(), null, 'applicant: cannot answer a question after its phase ended');
+select is_empty(
+  $$ update public.short_text_answer_table set answertext = pg_temp.tampered() where answerid = pg_temp.closed_answer_a() returning 1 $$,
+  'applicant: cannot change an answer after its phase ended');
+select is_empty(
+  $$ delete from public.short_text_answer_table where answerid = pg_temp.closed_answer_a() returning 1 $$,
+  'applicant: cannot delete a typed answer after its phase ended');
+select is_empty(
+  $$ delete from public.answer_table where answerid = pg_temp.closed_answer_a() returning 1 $$,
+  'applicant: cannot delete an answer after its phase ended');
 
 select is((select count(*) from public.phase_outcome_table), 1::bigint, 'applicant: sees only own outcome of finished phases');
 select is((select count(*) from public.phase_assignment_table), 0::bigint, 'applicant: sees no assignments');
@@ -141,6 +161,10 @@ select lives_ok(
   $$ insert into storage.objects (bucket_id, name, owner)
      values ('image-' || pg_temp.question_1(), pg_temp.applicant_a() || '_matrix.png', pg_temp.applicant_a()) $$,
   'applicant: can upload own answer files');
+select throws_ok(
+  $$ insert into storage.objects (bucket_id, name, owner)
+     values ('image-' || pg_temp.question_1(), pg_temp.applicant_b() || '_photo.png', pg_temp.applicant_a()) $$,
+  pg_temp.rls_violation(), null, 'applicant: cannot take another applicant''s file name');
 select throws_ok(
   $$ insert into storage.objects (bucket_id, name, owner)
      values ('evaluation-records', pg_temp.open_phase() || '/matching.json', pg_temp.applicant_a()) $$,

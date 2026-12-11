@@ -190,6 +190,9 @@ export async function deleteAnswer(questionid: string) {
   const supabase = await getSupabaseCookiesUtilClient();
   const user = await getCurrentUser(supabase);
   const applicationid = await getApplicationIdOfCurrentUser(supabase, user);
+  if (!applicationid) {
+    return;
+  }
   const answerid = await fetchAnswerId(
     supabase,
     user,

@@ -1,5 +1,5 @@
 "use client";
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 
 import {
   fetchDateTimePickerAnswer,
@@ -48,6 +48,7 @@ const DatetimePickerQuestionType: React.FC<DatetimePickerQuestionTypeProps> = ({
     (state) => (state.answerReducer[questionid]?.answervalue as string) || "",
   );
   const [isLoading, setIsLoading] = useState(true);
+  const savedDateTime = useRef("");
 
   const updateAnswerState = useCallback(
     (answervalue: string, answerid?: string) => {
@@ -70,10 +71,10 @@ const DatetimePickerQuestionType: React.FC<DatetimePickerQuestionTypeProps> = ({
           questionid,
           applicationid,
         );
-        updateAnswerState(
-          setToPrefferedTimeZone(savedAnswer.pickeddatetime),
-          savedAnswer.answerid,
+        savedDateTime.current = setToPrefferedTimeZone(
+          savedAnswer.pickeddatetime,
         );
+        updateAnswerState(savedDateTime.current, savedAnswer.answerid);
       } catch (error) {
         log.error(JSON.stringify(error));
       } finally {
@@ -96,13 +97,23 @@ const DatetimePickerQuestionType: React.FC<DatetimePickerQuestionTypeProps> = ({
     updateAnswerState(event.target.value);
   };
 
+  const saveDateTime = async (displayValue: string, storedValue: string) => {
+    if (
+      await withSaveFeedback(saveDateTimePickerAnswer(storedValue, questionid))
+    ) {
+      savedDateTime.current = displayValue;
+    } else {
+      updateAnswerState(savedDateTime.current);
+    }
+  };
+
   const handleBlur = async (event: React.ChangeEvent<HTMLInputElement>) => {
     if (!iseditable) {
       return;
     }
     if (event.target.value == "") {
       updateAnswerState("");
-      await withSaveFeedback(saveDateTimePickerAnswer("", questionid));
+      await saveDateTime("", "");
       return;
     }
     const selectedDate = new Date(event.target.value);
@@ -112,15 +123,13 @@ const DatetimePickerQuestionType: React.FC<DatetimePickerQuestionTypeProps> = ({
       (minDateTime === null || selectedDate >= minDateTime) &&
       (maxDateTime === null || selectedDate <= maxDateTime)
     ) {
-      void withSaveFeedback(
-        saveDateTimePickerAnswer(
-          setToPrefferedTimeZone(event.target.value),
-          questionid,
-        ),
+      await saveDateTime(
+        event.target.value,
+        setToPrefferedTimeZone(event.target.value),
       );
     } else {
       updateAnswerState("");
-      await withSaveFeedback(saveDateTimePickerAnswer("", questionid));
+      await saveDateTime("", "");
       alert(
         `Dein ausgewählter Zeitpunkt ${selectedDate.toDateString()} liegt nicht zwischen ${mindatetime} und ${maxdatetime}`,
       );

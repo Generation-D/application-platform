@@ -293,10 +293,40 @@ as $$
   )
 $$;
 
+-- Applicants may only change answers while the question's phase is open, as the form enforces.
+create function private.can_edit_answer_for(application_id uuid, question_id uuid)
+returns boolean
+language sql stable security definer
+set search_path = ''
+as $$
+  select private.owns_application(application_id) and exists (
+    select 1
+    from public.question_table question
+    join public.phase_table phase using (phaseid)
+    where question.questionid = question_id
+      and now() between phase.startdate and phase.enddate
+  )
+$$;
+
+create function private.can_edit_answer(answer_id uuid)
+returns boolean
+language sql stable security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1
+    from public.answer_table answer
+    where answer.answerid = answer_id
+      and private.can_edit_answer_for(answer.applicationid, answer.questionid)
+  )
+$$;
+
 revoke execute on all functions in schema private from public, anon;
 grant execute on function private.current_user_role() to authenticated, service_role;
 grant execute on function private.owns_application(uuid) to authenticated, service_role;
 grant execute on function private.owns_answer(uuid) to authenticated, service_role;
+grant execute on function private.can_edit_answer_for(uuid, uuid) to authenticated, service_role;
+grant execute on function private.can_edit_answer(uuid) to authenticated, service_role;
 
 do $$
 declare
@@ -339,14 +369,14 @@ create policy "read own or as reviewer" on public.answer_table
   );
 create policy "owner or admin inserts" on public.answer_table
   for insert to authenticated
-  with check ((select private.current_user_role()) = 3 or private.owns_application(applicationid));
+  with check ((select private.current_user_role()) = 3 or private.can_edit_answer_for(applicationid, questionid));
 create policy "owner or admin updates" on public.answer_table
   for update to authenticated
-  using ((select private.current_user_role()) = 3 or private.owns_application(applicationid))
-  with check ((select private.current_user_role()) = 3 or private.owns_application(applicationid));
+  using ((select private.current_user_role()) = 3 or private.can_edit_answer_for(applicationid, questionid))
+  with check ((select private.current_user_role()) = 3 or private.can_edit_answer_for(applicationid, questionid));
 create policy "owner or admin deletes" on public.answer_table
   for delete to authenticated
-  using ((select private.current_user_role()) = 3 or private.owns_application(applicationid));
+  using ((select private.current_user_role()) = 3 or private.can_edit_answer_for(applicationid, questionid));
 
 do $$
 declare
@@ -367,14 +397,14 @@ begin
         using ((select private.current_user_role()) in (2, 3) or private.owns_answer(answerid));
       create policy "owner or admin inserts" on public.%1$I
         for insert to authenticated
-        with check ((select private.current_user_role()) = 3 or private.owns_answer(answerid));
+        with check ((select private.current_user_role()) = 3 or private.can_edit_answer(answerid));
       create policy "owner or admin updates" on public.%1$I
         for update to authenticated
-        using ((select private.current_user_role()) = 3 or private.owns_answer(answerid))
-        with check ((select private.current_user_role()) = 3 or private.owns_answer(answerid));
+        using ((select private.current_user_role()) = 3 or private.can_edit_answer(answerid))
+        with check ((select private.current_user_role()) = 3 or private.can_edit_answer(answerid));
       create policy "owner or admin deletes" on public.%1$I
         for delete to authenticated
-        using ((select private.current_user_role()) = 3 or private.owns_answer(answerid));
+        using ((select private.current_user_role()) = 3 or private.can_edit_answer(answerid));
     $p$, t);
   end loop;
 end
@@ -648,7 +678,16 @@ values ('evaluation-records', 'evaluation-records', false)
 on conflict (id) do nothing;
 
 -- Limited to answer upload buckets: evaluation-records is service-role only, or applicants could plant matching.json.
+-- The <uid>_ name prefix stops applicants from taking object names another applicant will upload to.
 create policy "users manage own uploads" on storage.objects
   for all to authenticated
-  using (owner = (select auth.uid()) and bucket_id ~ '^(image|pdf|video)-')
-  with check (owner = (select auth.uid()) and bucket_id ~ '^(image|pdf|video)-');
+  using (
+    owner = (select auth.uid())
+    and bucket_id ~ '^(image|pdf|video)-'
+    and starts_with(name, (select auth.uid())::text || '_')
+  )
+  with check (
+    owner = (select auth.uid())
+    and bucket_id ~ '^(image|pdf|video)-'
+    and starts_with(name, (select auth.uid())::text || '_')
+  );

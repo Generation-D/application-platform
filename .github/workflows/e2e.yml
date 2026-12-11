@@ -5,8 +5,9 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    # The frontend container reads these too, so localhost would point at the container itself.
     env:
-      SMTP_HOST: localhost
+      SMTP_HOST: host.docker.internal
       SMTP_PORT: "54325"
     steps:
       - uses: actions/checkout@v7

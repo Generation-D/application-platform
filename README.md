@@ -27,8 +27,9 @@ Jahreswerte und SMTP.
 - Make sure you have **Docker** running on your machine.
 - Select/enable the right Supabase credentials in `frontend/.env` (LocalDB/ TestDB).
 - Locally, `SMTP_HOST=host.docker.internal` and `SMTP_PORT=54325` send all
-  emails (app and Supabase Auth) to Mailpit. On Linux, make that name resolve
-  on the host once:
+  emails (app and Supabase Auth) to Mailpit. Also set `SMTP_USER=` and
+  `SMTP_PASSWORD=` (empty), because `supabase/config.toml` reads all four and
+  Mailpit needs no login. On Linux, make that name resolve on the host once:
 
   ```bash
   echo "127.0.0.1 host.docker.internal" | sudo tee -a /etc/hosts

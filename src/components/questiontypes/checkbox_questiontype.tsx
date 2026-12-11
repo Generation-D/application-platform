@@ -79,12 +79,14 @@ const CheckBoxQuestionType: React.FC<CheckBoxQuestionTypeProps> = ({
     updateAnswerState,
   ]);
 
-  const handleChange = () => {
+  const handleChange = async () => {
     if (!iseditable) {
       return;
     }
-    void withSaveFeedback(saveCheckBoxAnswer(!answer, questionid));
-    updateAnswerState(!answer);
+    const newAnswer = !answer;
+    if (await withSaveFeedback(saveCheckBoxAnswer(newAnswer, questionid))) {
+      updateAnswerState(newAnswer);
+    }
   };
 
   return (
