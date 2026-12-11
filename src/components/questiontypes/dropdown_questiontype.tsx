@@ -12,6 +12,7 @@ import { useAppDispatch, useAppSelector } from "@/store/store";
 import QuestionTypes, { DefaultQuestionTypeProps } from "./questiontypes";
 import { DropdownOption } from "./utils/dropdown_option";
 import { AwaitingChild } from "../layout/awaiting";
+import { withSaveFeedback } from "@/utils/saveFeedback";
 
 const log = createLogger("components/questiontypes/dropdown_questiontype");
 
@@ -92,17 +93,25 @@ const DropdownQuestionType: React.FC<DropdownQuestionTypeProps> = ({
     updateAnswerState,
   ]);
 
-  const handleSingleChange = (event: React.ChangeEvent<HTMLSelectElement>) => {
+  const handleSingleChange = async (
+    event: React.ChangeEvent<HTMLSelectElement>,
+  ) => {
     if (!iseditable) {
       return;
     }
     const selectedOption =
       event.target.options[event.target.selectedIndex].text;
-    saveDropdownAnswer(selectedOption, questionid);
-    updateAnswerState(event.target.value);
+    const selectedValue = event.target.value;
+    if (
+      await withSaveFeedback(saveDropdownAnswer(selectedOption, questionid))
+    ) {
+      updateAnswerState(selectedValue);
+    }
   };
 
-  const handleMultiChange = (event: React.ChangeEvent<HTMLSelectElement>) => {
+  const handleMultiChange = async (
+    event: React.ChangeEvent<HTMLSelectElement>,
+  ) => {
     if (!iseditable) {
       return;
     }
@@ -114,8 +123,13 @@ const DropdownQuestionType: React.FC<DropdownQuestionTypeProps> = ({
       (!mandatory || (selectedOptions.length >= minanswers && mandatory)) &&
       selectedOptions.length <= maxanswers
     ) {
-      saveDropdownAnswer(selectedOptions.join(", "), questionid);
-      updateAnswerState(selectedOptions.join(", "));
+      if (
+        await withSaveFeedback(
+          saveDropdownAnswer(selectedOptions.join(", "), questionid),
+        )
+      ) {
+        updateAnswerState(selectedOptions.join(", "));
+      }
     } else {
       updateAnswerState(selectedOptions.join(", "));
       alert(

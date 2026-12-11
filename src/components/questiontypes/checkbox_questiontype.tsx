@@ -11,6 +11,7 @@ import { useAppDispatch, useAppSelector } from "@/store/store";
 
 import { DefaultQuestionTypeProps } from "./questiontypes";
 import { AwaitingChild } from "../layout/awaiting";
+import { withSaveFeedback } from "@/utils/saveFeedback";
 
 const log = createLogger("components/questiontypes/checkbox_questiontype");
 
@@ -78,12 +79,14 @@ const CheckBoxQuestionType: React.FC<CheckBoxQuestionTypeProps> = ({
     updateAnswerState,
   ]);
 
-  const handleChange = () => {
+  const handleChange = async () => {
     if (!iseditable) {
       return;
     }
-    saveCheckBoxAnswer(!answer, questionid);
-    updateAnswerState(!answer);
+    const newAnswer = !answer;
+    if (await withSaveFeedback(saveCheckBoxAnswer(newAnswer, questionid))) {
+      updateAnswerState(newAnswer);
+    }
   };
 
   return (
