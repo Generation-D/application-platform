@@ -620,27 +620,29 @@ export async function fetch_answer_table(
   return answerData ? answerData.length : 0;
 }
 
-export async function fetch_first_phase_over(): Promise<boolean> {
+export type RegistrationStatus = "open" | "closed" | "unavailable";
+
+export async function fetch_registration_status(): Promise<RegistrationStatus> {
   // Signed-out visitors need the deadline, but anon has no access to phase_table.
   const supabase = getSupabaseServiceRoleClient();
   const { data: phaseData, error: phaseError } = await supabase
     .from("phase_table")
     .select("enddate")
     .eq("phaseorder", 0)
-    .single();
+    .maybeSingle();
 
   if (phaseError) {
     log.error(JSON.stringify(phaseError, null, 2));
-    return true;
+    return "unavailable";
   }
 
   if (!phaseData) {
-    log.debug("No PhaseData found");
-    return true;
+    log.error("No first phase found, cannot verify the registration deadline");
+    return "unavailable";
   }
   const currentDate = new Date(createCurrentTimestamp());
-  const endDate = new Date(setToPrefferedTimeZone(phaseData!.enddate));
-  return currentDate < endDate;
+  const endDate = new Date(setToPrefferedTimeZone(phaseData.enddate));
+  return currentDate < endDate ? "open" : "closed";
 }
 
 export async function fetch_sections_by_phase(

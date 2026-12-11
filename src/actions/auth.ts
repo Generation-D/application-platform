@@ -10,7 +10,7 @@ import {
   getSupabaseServiceRoleClient,
 } from "@/supabase-utils/cookiesUtilClient";
 import { createLogger } from "@/logger/logger";
-import { fetch_first_phase_over } from "@/actions/phase";
+import { fetch_registration_status } from "@/actions/phase";
 import { messageType } from "@/components/forms/signin-form";
 import { SignUpFormState } from "@/components/forms/signup-form";
 
@@ -61,7 +61,15 @@ export async function signUpUser(
     log.debug("Passwords don't match");
     return { message: `Passwörter stimmen nicht überein!`, status: "ERROR" };
   }
-  if (!(await fetch_first_phase_over())) {
+  const registrationStatus = await fetch_registration_status();
+  if (registrationStatus === "unavailable") {
+    return {
+      message:
+        "Die Registrierung ist gerade nicht verfügbar, bitte probiere es später nocheinmal.",
+      status: "ERROR",
+    };
+  }
+  if (registrationStatus === "closed") {
     return {
       message: "Die Registrierung ist bereits geschlossen.",
       status: "ERROR",

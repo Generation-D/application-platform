@@ -1,19 +1,30 @@
 "use client";
 
 import { useState } from "react";
+import type { RegistrationStatus } from "@/actions/phase";
 import SignInForm from "../forms/signin-form";
 import SignUpForm from "../forms/signup-form";
 
 interface AuthContainerProps {
-  signUpPossible: boolean;
+  registrationStatus: RegistrationStatus;
 }
 
-export default function AuthContainer({ signUpPossible }: AuthContainerProps) {
+export default function AuthContainer({
+  registrationStatus,
+}: AuthContainerProps) {
   const [isSignIn, setIsSignIn] = useState(true);
+  const signUpPossible = registrationStatus === "open";
 
   return (
     <div className="max-w-md w-full mx-auto p-6 bg-white rounded-lg shadow-lg">
-      {!signUpPossible && (
+      {registrationStatus === "unavailable" && (
+        <div className="mb-6 text-center text-sm text-gray-600 bg-gray-50 p-4 rounded">
+          Die Registrierung ist gerade nicht verfügbar. Bitte lade die Seite in
+          ein paar Minuten neu und probiere es nocheinmal. Der Login ist
+          weiterhin möglich!
+        </div>
+      )}
+      {registrationStatus === "closed" && (
         <div className="mb-6 text-center text-sm text-gray-600 bg-gray-50 p-4 rounded">
           Die erste Bewerbungsphase ist bereits vorbei und es können keine
           weiteren Accounts erstellt werden. Wir freuen uns auf Eure Bewerbung
