@@ -18,6 +18,7 @@ create function pg_temp.question_2() returns uuid language sql immutable as $$ s
 create function pg_temp.closed_question() returns uuid language sql immutable as $$ select 'c1000000-0000-0000-0000-000000000003'::uuid $$;
 create function pg_temp.closed_question_2() returns uuid language sql immutable as $$ select 'c1000000-0000-0000-0000-000000000004'::uuid $$;
 create function pg_temp.closed_answer_a() returns uuid language sql immutable as $$ select 'd0000000-0000-0000-0000-0000000000a3'::uuid $$;
+create function pg_temp.short_text() returns text language sql immutable as $$ select 'shortText' $$;
 create function pg_temp.image_bucket() returns text language sql immutable as $$ select 'image-' || pg_temp.question_1() $$;
 create function pg_temp.answer_a() returns uuid language sql immutable as $$ select 'd0000000-0000-0000-0000-00000000000a'::uuid $$;
 create function pg_temp.answer_b() returns uuid language sql immutable as $$ select 'd0000000-0000-0000-0000-00000000000b'::uuid $$;
@@ -64,10 +65,10 @@ insert into public.phase_table (phaseid, phasename, phaselabel, phaseorder, star
   (pg_temp.finished_phase(), 'matrix-done', 'Done', 902, now() - 2 * pg_temp.one_day(), now() - pg_temp.one_day(), false, now());
 
 insert into public.question_table (questionid, questiontype, questionorder, phaseid, mandatory, questiontext) values
-  (pg_temp.question_1(), 'shortText', 0, pg_temp.open_phase(), false, 'Q1'),
-  (pg_temp.question_2(), 'shortText', 1, pg_temp.open_phase(), false, 'Q2'),
-  (pg_temp.closed_question(), 'shortText', 0, pg_temp.finished_phase(), false, 'Closed'),
-  (pg_temp.closed_question_2(), 'shortText', 1, pg_temp.finished_phase(), false, 'Closed 2');
+  (pg_temp.question_1(), pg_temp.short_text(), 0, pg_temp.open_phase(), false, 'Q1'),
+  (pg_temp.question_2(), pg_temp.short_text(), 1, pg_temp.open_phase(), false, 'Q2'),
+  (pg_temp.closed_question(), pg_temp.short_text(), 0, pg_temp.finished_phase(), false, 'Closed'),
+  (pg_temp.closed_question_2(), pg_temp.short_text(), 1, pg_temp.finished_phase(), false, 'Closed 2');
 
 insert into public.answer_table (answerid, questionid, applicationid, created, lastupdated) values
   (pg_temp.answer_a(), pg_temp.question_1(), pg_temp.application_a(), now(), now()),
