@@ -2,11 +2,12 @@
 
 import Image from "next/image";
 
+import type { RegistrationStatus } from "@/actions/phase";
 import AuthContainer from "@/components/auth/auth-container";
 
-export const LoginComponent: React.FC<{ signUpPossible: boolean }> = ({
-  signUpPossible,
-}) => {
+export const LoginComponent: React.FC<{
+  registrationStatus: RegistrationStatus;
+}> = ({ registrationStatus }) => {
   return (
     <>
       <Image
@@ -19,7 +20,7 @@ export const LoginComponent: React.FC<{ signUpPossible: boolean }> = ({
       <h1 className="md:text-5xl text-4xl text-secondary justify-center text-center">
         Generation-D Bewerbung
       </h1>
-      <AuthContainer signUpPossible={signUpPossible} />
+      <AuthContainer registrationStatus={registrationStatus} />
     </>
   );
 };

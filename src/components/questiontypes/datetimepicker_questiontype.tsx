@@ -8,10 +8,15 @@ import {
 import { createLogger } from "@/logger/logger";
 import { UpdateAnswer } from "@/store/slices/answerSlice";
 import { useAppDispatch, useAppSelector } from "@/store/store";
-import { setToPrefferedTimeZone } from "@/utils/helpers";
+import {
+  isSameWallClock,
+  preferredTimeZoneToISO,
+  setToPrefferedTimeZone,
+} from "@/utils/helpers";
 
 import QuestionTypes, { DefaultQuestionTypeProps } from "./questiontypes";
 import { AwaitingChild } from "../layout/awaiting";
+import { createOptimisticSave } from "@/utils/saveFeedback";
 
 const log = createLogger(
   "components/questiontypes/datetimepicker_questiontype",
@@ -47,6 +52,7 @@ const DatetimePickerQuestionType: React.FC<DatetimePickerQuestionTypeProps> = ({
     (state) => (state.answerReducer[questionid]?.answervalue as string) || "",
   );
   const [isLoading, setIsLoading] = useState(true);
+  const [optimisticSave] = useState(() => createOptimisticSave(""));
 
   const updateAnswerState = useCallback(
     (answervalue: string, answerid?: string) => {
@@ -69,10 +75,11 @@ const DatetimePickerQuestionType: React.FC<DatetimePickerQuestionTypeProps> = ({
           questionid,
           applicationid,
         );
-        updateAnswerState(
-          setToPrefferedTimeZone(savedAnswer.pickeddatetime),
-          savedAnswer.answerid,
+        const savedDateTime = setToPrefferedTimeZone(
+          savedAnswer.pickeddatetime,
         );
+        optimisticSave.setSaved(savedDateTime);
+        updateAnswerState(savedDateTime, savedAnswer.answerid);
       } catch (error) {
         log.error(JSON.stringify(error));
       } finally {
@@ -86,6 +93,7 @@ const DatetimePickerQuestionType: React.FC<DatetimePickerQuestionTypeProps> = ({
     selectedCondChoice,
     applicationid,
     updateAnswerState,
+    optimisticSave,
   ]);
 
   const handleChange = (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -95,29 +103,40 @@ const DatetimePickerQuestionType: React.FC<DatetimePickerQuestionTypeProps> = ({
     updateAnswerState(event.target.value);
   };
 
+  const saveDateTime = (displayValue: string, storedValue: string) =>
+    optimisticSave.save(displayValue, updateAnswerState, () =>
+      saveDateTimePickerAnswer(storedValue, questionid),
+    );
+
   const handleBlur = async (event: React.ChangeEvent<HTMLInputElement>) => {
-    if (!iseditable) {
+    if (
+      !iseditable ||
+      isSameWallClock(event.target.value, optimisticSave.getCurrent())
+    ) {
       return;
     }
     if (event.target.value == "") {
-      updateAnswerState("");
-      await saveDateTimePickerAnswer("", questionid);
+      await saveDateTime("", "");
       return;
     }
-    const selectedDate = new Date(event.target.value);
+    const selectedISO = preferredTimeZoneToISO(event.target.value);
+    if (selectedISO === null) {
+      updateAnswerState(optimisticSave.getCurrent());
+      alert(
+        "Diese Uhrzeit gibt es wegen der Zeitumstellung nicht. Bitte wähle eine andere Uhrzeit.",
+      );
+      return;
+    }
+    const selectedDate = new Date(selectedISO);
     const minDateTime = mindatetime ? new Date(mindatetime) : null;
     const maxDateTime = maxdatetime ? new Date(maxdatetime) : null;
     if (
       (minDateTime === null || selectedDate >= minDateTime) &&
       (maxDateTime === null || selectedDate <= maxDateTime)
     ) {
-      saveDateTimePickerAnswer(
-        setToPrefferedTimeZone(event.target.value),
-        questionid,
-      );
+      await saveDateTime(event.target.value, selectedISO);
     } else {
-      updateAnswerState("");
-      await saveDateTimePickerAnswer("", questionid);
+      await saveDateTime("", "");
       alert(
         `Dein ausgewählter Zeitpunkt ${selectedDate.toDateString()} liegt nicht zwischen ${mindatetime} und ${maxdatetime}`,
       );

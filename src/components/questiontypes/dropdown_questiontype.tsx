@@ -12,6 +12,7 @@ import { useAppDispatch, useAppSelector } from "@/store/store";
 import QuestionTypes, { DefaultQuestionTypeProps } from "./questiontypes";
 import { DropdownOption } from "./utils/dropdown_option";
 import { AwaitingChild } from "../layout/awaiting";
+import { createOptimisticSave } from "@/utils/saveFeedback";
 
 const log = createLogger("components/questiontypes/dropdown_questiontype");
 
@@ -53,6 +54,7 @@ const DropdownQuestionType: React.FC<DropdownQuestionTypeProps> = ({
     (state) => (state.answerReducer[questionid]?.answervalue as string) || "",
   );
   const [isLoading, setIsLoading] = useState(true);
+  const [optimisticSave] = useState(() => createOptimisticSave(""));
 
   const updateAnswerState = useCallback(
     (answervalue: string, answerid?: string) => {
@@ -75,6 +77,7 @@ const DropdownQuestionType: React.FC<DropdownQuestionTypeProps> = ({
           questionid,
           applicationid,
         );
+        optimisticSave.setSaved(savedAnswer.selectedoptions);
         updateAnswerState(savedAnswer.selectedoptions, savedAnswer.answerid);
       } catch (error) {
         log.error(JSON.stringify(error));
@@ -90,6 +93,7 @@ const DropdownQuestionType: React.FC<DropdownQuestionTypeProps> = ({
     selectedCondChoice,
     applicationid,
     updateAnswerState,
+    optimisticSave,
   ]);
 
   const handleSingleChange = (event: React.ChangeEvent<HTMLSelectElement>) => {
@@ -98,8 +102,9 @@ const DropdownQuestionType: React.FC<DropdownQuestionTypeProps> = ({
     }
     const selectedOption =
       event.target.options[event.target.selectedIndex].text;
-    saveDropdownAnswer(selectedOption, questionid);
-    updateAnswerState(event.target.value);
+    void optimisticSave.save(event.target.value, updateAnswerState, () =>
+      saveDropdownAnswer(selectedOption, questionid),
+    );
   };
 
   const handleMultiChange = (event: React.ChangeEvent<HTMLSelectElement>) => {
@@ -114,8 +119,10 @@ const DropdownQuestionType: React.FC<DropdownQuestionTypeProps> = ({
       (!mandatory || (selectedOptions.length >= minanswers && mandatory)) &&
       selectedOptions.length <= maxanswers
     ) {
-      saveDropdownAnswer(selectedOptions.join(", "), questionid);
-      updateAnswerState(selectedOptions.join(", "));
+      const newAnswer = selectedOptions.join(", ");
+      void optimisticSave.save(newAnswer, updateAnswerState, () =>
+        saveDropdownAnswer(newAnswer, questionid),
+      );
     } else {
       updateAnswerState(selectedOptions.join(", "));
       alert(

@@ -34,6 +34,8 @@ async function deleteUploadAnswer<
   if (uploadError) {
     log.error(JSON.stringify(uploadError));
   }
+  // Delete the answer first: if that is refused, its file must survive.
+  await deleteAnswer(questionid);
   const bucket_name = `${bucketPrefix}-${questionid}`;
   const fileName = uploadData?.[fileProperty];
   if (fileName) {
@@ -44,7 +46,6 @@ async function deleteUploadAnswer<
       log.error(JSON.stringify(deleteError));
     }
   }
-  await deleteAnswer(questionid);
 }
 
 export async function deleteImageUploadAnswer(
