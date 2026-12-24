@@ -51,16 +51,15 @@ export default function SendPasswordResetForm({ email }: { email: string }) {
         actionState={state}
       />
       <div>
-        {!buttonVisible ? (
-          <p>Erneut senden erst in {timer}s möglich!</p>
-        ) : captchaToken ? (
+        {!buttonVisible && <p>Erneut senden erst in {timer}s möglich!</p>}
+        {buttonVisible && captchaToken && (
           <SubmitButton
             text={`${
               state?.message == "" ? "Link senden" : "Link erneut senden"
             }`}
             expanded={false}
           />
-        ) : null}
+        )}
       </div>
     </form>
   );
