@@ -9,6 +9,8 @@ jobs:
     env:
       SMTP_HOST: host.docker.internal
       SMTP_PORT: "54325"
+      # Cloudflare's public test secret, matches the test site key below.
+      TURNSTILE_SECRET_KEY: 1x0000000000000000000000000000000AA
     steps:
       - uses: actions/checkout@v7
       - uses: supabase/setup-cli@v3

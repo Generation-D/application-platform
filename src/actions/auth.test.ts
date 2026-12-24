@@ -1,12 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const signUp = vi.fn();
+const getUser = vi.fn();
+const resetPasswordForEmail = vi.fn();
 const fetchRegistrationStatus = vi.fn();
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
 vi.mock("@/supabase-utils/cookiesUtilClient", () => ({
-  getSupabaseCookiesUtilClient: async () => ({ auth: { signUp } }),
+  getSupabaseCookiesUtilClient: async () => ({
+    auth: { signUp, getUser, resetPasswordForEmail },
+  }),
   getSupabaseServiceRoleClient: vi.fn(),
 }));
 vi.mock("@/actions/phase", () => ({
@@ -15,7 +19,8 @@ vi.mock("@/actions/phase", () => ({
 vi.mock("@/components/forms/signin-form", () => ({ messageType: {} }));
 vi.mock("@/components/forms/signup-form", () => ({}));
 
-const { signUpUser } = await import("@/actions/auth");
+const { sendResetPasswordLinkFromSettings, signUpUser } =
+  await import("@/actions/auth");
 
 function validSignUpForm() {
   const formData = new FormData();
@@ -56,5 +61,41 @@ describe("signUpUser registration deadline", () => {
 
     expect(signUp).not.toHaveBeenCalled();
     expect(result.message).toMatch(/geschlossen/);
+  });
+});
+
+describe("sendResetPasswordLinkFromSettings", () => {
+  const prevState = { email: "someone@else.com", message: "", status: "" };
+
+  beforeEach(() => {
+    vi.stubEnv("NEXT_PUBLIC_SITE_URL", "http://localhost");
+    getUser.mockReset().mockResolvedValue({
+      data: { user: { id: "1", email: "applicant@example.com" } },
+      error: null,
+    });
+    resetPasswordForEmail.mockReset().mockResolvedValue({ error: null });
+  });
+
+  it("passes the captcha token and only uses the signed-in user's email", async () => {
+    const formData = new FormData();
+    formData.set("captcha", "token");
+
+    const result = await sendResetPasswordLinkFromSettings(prevState, formData);
+
+    expect(result.status).toBe("SUCCESS");
+    expect(resetPasswordForEmail).toHaveBeenCalledWith(
+      "applicant@example.com",
+      expect.objectContaining({ captchaToken: "token" }),
+    );
+  });
+
+  it("sends nothing without a captcha token", async () => {
+    const result = await sendResetPasswordLinkFromSettings(
+      prevState,
+      new FormData(),
+    );
+
+    expect(result.status).toBe("ERROR");
+    expect(resetPasswordForEmail).not.toHaveBeenCalled();
   });
 });

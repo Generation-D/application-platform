@@ -5,10 +5,10 @@ import Link from "next/link";
 import { useActionState } from "react";
 
 import { signUpUser } from "@/actions/auth";
-import { Turnstile } from "@marsidev/react-turnstile";
 
 import PasswordRequirementsComponent from "../passwordRequirements";
 import { SubmitButton } from "../submitButton";
+import CaptchaField from "./captcha-field";
 
 export interface SignUpFormState {
   message: string;
@@ -134,20 +134,11 @@ export default function SignUpForm() {
           {state?.message}
         </div>
 
-        <div className="flex justify-center mx-auto">
-          <Turnstile
-            siteKey={process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY!}
-            onSuccess={(token) => {
-              setCaptchaToken(token);
-            }}
-            options={{
-              theme: "light",
-              language: "de",
-            }}
-          />
-        </div>
-
-        <input type="hidden" name="captcha" id="captcha" value={captchaToken} />
+        <CaptchaField
+          token={captchaToken}
+          onTokenChange={setCaptchaToken}
+          actionState={state}
+        />
 
         <div className={`${captchaToken ? "" : "hidden"}`}>
           <SubmitButton text={"Registrieren"} expanded={true} />

@@ -6,7 +6,7 @@ import { useActionState } from "react";
 import { sendResetPasswordLink } from "@/actions/auth";
 
 import { SubmitButton } from "../submitButton";
-import { Turnstile } from "@marsidev/react-turnstile";
+import CaptchaField from "./captcha-field";
 
 const initialState = {
   message: "",
@@ -19,7 +19,7 @@ export default function ForgottenPasswordForm() {
     initialState,
   );
   const [timer, setTimer] = useState(0);
-  const [captchaToken, setCaptchaToken] = useState<string | undefined>();
+  const [captchaToken, setCaptchaToken] = useState("");
 
   useEffect(() => {
     let countdown: NodeJS.Timeout;
@@ -63,20 +63,11 @@ export default function ForgottenPasswordForm() {
           {state?.message}
         </div>
 
-        <div className="flex justify-center mx-auto">
-          <Turnstile
-            siteKey={process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY!}
-            onSuccess={(token) => {
-              setCaptchaToken(token);
-            }}
-            options={{
-              theme: "light",
-              language: "de",
-            }}
-          />
-        </div>
-
-        <input type="hidden" name="captcha" id="captcha" value={captchaToken} />
+        <CaptchaField
+          token={captchaToken}
+          onTokenChange={setCaptchaToken}
+          actionState={state}
+        />
 
         <div>
           {!buttonVisible ? (

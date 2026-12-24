@@ -352,9 +352,19 @@ export interface SendPasswordResetFormState {
 
 export async function sendResetPasswordLinkFromSettings(
   prevState: SendPasswordResetFormState,
+  formData: FormData,
 ) {
   // prevState comes from the client; only the signed-in user's own email may get a reset link.
   let email = prevState.email;
+  const captchaToken = z.string().min(1).safeParse(formData.get("captcha"));
+  if (!captchaToken.success) {
+    log.error(JSON.stringify(captchaToken.error));
+    return {
+      email,
+      message: "Passwort zurücksetzen fehlgeschlagen",
+      status: "ERROR",
+    };
+  }
   try {
     const supabase = await getSupabaseCookiesUtilClient();
     const {
@@ -368,6 +378,7 @@ export async function sendResetPasswordLinkFromSettings(
     const { error: PasswordResetError } =
       await supabase.auth.resetPasswordForEmail(normalizeEmail(email), {
         redirectTo: `${getURL()}auth/callback?next=login/update-password`,
+        captchaToken: captchaToken.data,
       });
     if (PasswordResetError) {
       log.error(JSON.stringify(PasswordResetError));
