@@ -79,10 +79,14 @@ export default function SignUpForm() {
             type="password"
             name="password"
             required
+            aria-describedby="password-requirements"
             onChange={(e) => handlePasswordChange(e)}
             className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm placeholder-gray-400 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm"
           />
-          <PasswordRequirementsComponent password={password} />
+          <PasswordRequirementsComponent
+            id="password-requirements"
+            password={password}
+          />
         </div>
         <div>
           <label

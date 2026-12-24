@@ -1,4 +1,4 @@
-import { TZDate } from "@date-fns/tz";
+import { TZDate, tzOffset } from "@date-fns/tz";
 import { format } from "date-fns";
 
 export const getURL = () => {
@@ -10,7 +10,22 @@ export const getURL = () => {
   return url;
 };
 
+export const safeRelativePath = (next: string | null | undefined) => {
+  if (!next) return "";
+  const path = next.replace(/^\/+/, "");
+  return /^[A-Za-z0-9\-_/]*$/.test(path) ? path : "";
+};
+
+export function normalizeEmail(email: string) {
+  return email
+    .trim()
+    .toLowerCase()
+    .replace(/@googlemail\.com$/, "@gmail.com");
+}
+
 const TIMEZONE = "Europe/Berlin";
+const MINUTE_IN_MS = 60 * 1000;
+const DAY_IN_MS = 24 * 60 * MINUTE_IN_MS;
 
 export function createCurrentTimestamp() {
   const zonedDate = new TZDate(new Date(), TIMEZONE);
@@ -24,6 +39,26 @@ export function setToPrefferedTimeZone(dateString: string) {
   // Parse the input string and move it to Berlin time
   const zonedDate = new TZDate(new Date(dateString), TIMEZONE);
   return format(zonedDate, "yyyy-MM-dd'T'HH:mm:ss.SSS");
+}
+
+function wallClockToMs(wallClock: string) {
+  return Date.parse(`${wallClock}Z`);
+}
+
+export function isSameWallClock(a: string, b: string) {
+  return a === b || wallClockToMs(a) === wallClockToMs(b);
+}
+
+// When clocks change, a skipped time returns null and a repeated time means its first occurrence.
+export function preferredTimeZoneToISO(wallClock: string) {
+  const wallClockMs = wallClockToMs(wallClock);
+  const [instant] = [-DAY_IN_MS, DAY_IN_MS]
+    .map((shift) => tzOffset(TIMEZONE, new Date(wallClockMs + shift)))
+    .map((offset) => ({ offset, ms: wallClockMs - offset * MINUTE_IN_MS }))
+    .filter(({ offset, ms }) => tzOffset(TIMEZONE, new Date(ms)) === offset)
+    .map(({ ms }) => ms)
+    .sort((a, b) => a - b);
+  return instant === undefined ? null : new Date(instant).toISOString();
 }
 
 export function transformReadableDate(dateString: string) {
@@ -52,19 +87,20 @@ export function calcPhaseStatus(phaseStart: string, phaseEnd: string) {
   return "ENDED";
 }
 
-export function isValidPassword(password: string): boolean {
-  const LengthRegex = /^.{8,72}$/;
-  const upperCaseRegex = /[A-Z]/;
-  const lowerCaseRegex = /[a-z]/;
-  const numberRegex = /[0-9]/;
-  const specialCharRegex = /[^A-Za-z0-9]/;
+export const passwordRequirements: {
+  text: string;
+  test: (password: string) => boolean;
+}[] = [
+  { text: "8 bis 72 Zeichen", test: (pw) => pw.length >= 8 && pw.length <= 72 },
+  { text: "Ein Großbuchstabe", test: (pw) => /[A-Z]/.test(pw) },
+  { text: "Ein Kleinbuchstabe", test: (pw) => /[a-z]/.test(pw) },
+  { text: "Eine Zahl", test: (pw) => /[0-9]/.test(pw) },
+  { text: "Ein Sonderzeichen", test: (pw) => /[^A-Za-z0-9]/.test(pw) },
+];
 
-  return (
-    LengthRegex.test(password) &&
-    upperCaseRegex.test(password) &&
-    lowerCaseRegex.test(password) &&
-    numberRegex.test(password) &&
-    specialCharRegex.test(password)
+export function isValidPassword(password: string): boolean {
+  return passwordRequirements.every((requirement) =>
+    requirement.test(password),
   );
 }
 

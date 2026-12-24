@@ -1,5 +1,5 @@
 "use client";
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 
 import {
   fetchDatePickerAnswer,
@@ -11,6 +11,7 @@ import { useAppDispatch, useAppSelector } from "@/store/store";
 
 import QuestionTypes, { DefaultQuestionTypeProps } from "./questiontypes";
 import { AwaitingChild } from "../layout/awaiting";
+import { withSaveFeedback } from "@/utils/saveFeedback";
 
 const log = createLogger("components/questiontypes/datepicker_questiontype");
 
@@ -44,6 +45,7 @@ const DatePickerQuestionType: React.FC<DatePickerQuestionTypeProps> = ({
     (state) => (state.answerReducer[questionid]?.answervalue as string) || "",
   );
   const [isLoading, setIsLoading] = useState(true);
+  const savedDate = useRef("");
 
   const updateAnswerState = useCallback(
     (answervalue: string, answerid?: string) => {
@@ -66,6 +68,7 @@ const DatePickerQuestionType: React.FC<DatePickerQuestionTypeProps> = ({
           questionid,
           applicationid,
         );
+        savedDate.current = savedAnswer.pickeddate;
         updateAnswerState(savedAnswer.pickeddate, savedAnswer.answerid);
       } catch (error) {
         log.error(JSON.stringify(error));
@@ -89,13 +92,21 @@ const DatePickerQuestionType: React.FC<DatePickerQuestionTypeProps> = ({
     updateAnswerState(event.target.value);
   };
 
-  const handleBlur = (event: React.ChangeEvent<HTMLInputElement>) => {
+  const saveDate = async (value: string) => {
+    if (await withSaveFeedback(saveDatePickerAnswer(value, questionid))) {
+      savedDate.current = value;
+    } else {
+      updateAnswerState(savedDate.current);
+    }
+  };
+
+  const handleBlur = async (event: React.ChangeEvent<HTMLInputElement>) => {
     if (!iseditable) {
       return;
     }
     if (event.target.value == "") {
       updateAnswerState("");
-      saveDatePickerAnswer("", questionid);
+      await saveDate("");
       return;
     }
     const selectedDate = new Date(event.target.value);
@@ -105,10 +116,10 @@ const DatePickerQuestionType: React.FC<DatePickerQuestionTypeProps> = ({
       (minDate === null || selectedDate >= minDate) &&
       (maxDate === null || selectedDate <= maxDate)
     ) {
-      saveDatePickerAnswer(event.target.value, questionid);
+      await saveDate(event.target.value);
     } else {
       updateAnswerState("");
-      saveDatePickerAnswer("", questionid);
+      await saveDate("");
       alert(
         `Dein ausgewähltes Datum ${selectedDate.toDateString()} liegt nicht zwischen ${mindate} und ${maxdate}`,
       );
