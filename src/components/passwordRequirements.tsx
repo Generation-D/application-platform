@@ -2,10 +2,15 @@ import React from "react";
 
 import { passwordRequirements } from "@/utils/helpers";
 
-const PasswordRequirementsComponent: React.FC<{ password: string }> = ({
-  password,
-}) => (
-  <ul className="mt-2 space-y-1 text-sm" aria-label="Passwortanforderungen">
+const PasswordRequirementsComponent: React.FC<{
+  id: string;
+  password: string;
+}> = ({ id, password }) => (
+  <ul
+    id={id}
+    className="mt-2 space-y-1 text-sm"
+    aria-label="Passwortanforderungen"
+  >
     {passwordRequirements.map((requirement) => {
       const isSatisfied = requirement.test(password);
       const color =
