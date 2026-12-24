@@ -321,12 +321,31 @@ as $$
   )
 $$;
 
+create function private.can_edit_uploads_in(bucket text)
+returns boolean
+language sql stable security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1
+    from public.question_table question
+    join public.phase_table phase using (phaseid)
+    where bucket in (
+        'image-' || question.questionid,
+        'pdf-' || question.questionid,
+        'video-' || question.questionid
+      )
+      and now() between phase.startdate and phase.enddate
+  )
+$$;
+
 revoke execute on all functions in schema private from public, anon;
 grant execute on function private.current_user_role() to authenticated, service_role;
 grant execute on function private.owns_application(uuid) to authenticated, service_role;
 grant execute on function private.owns_answer(uuid) to authenticated, service_role;
 grant execute on function private.can_edit_answer_for(uuid, uuid) to authenticated, service_role;
 grant execute on function private.can_edit_answer(uuid) to authenticated, service_role;
+grant execute on function private.can_edit_uploads_in(text) to authenticated, service_role;
 
 do $$
 declare
@@ -679,15 +698,36 @@ on conflict (id) do nothing;
 
 -- Limited to answer upload buckets: evaluation-records is service-role only, or applicants could plant matching.json.
 -- The <uid>_ name prefix stops applicants from taking object names another applicant will upload to.
-create policy "users manage own uploads" on storage.objects
-  for all to authenticated
+create policy "users read own uploads" on storage.objects
+  for select to authenticated
   using (
     owner = (select auth.uid())
     and bucket_id ~ '^(image|pdf|video)-'
     and starts_with(name, (select auth.uid())::text || '_')
+  );
+create policy "users insert own uploads in open phases" on storage.objects
+  for insert to authenticated
+  with check (
+    owner = (select auth.uid())
+    and starts_with(name, (select auth.uid())::text || '_')
+    and private.can_edit_uploads_in(bucket_id)
+  );
+create policy "users update own uploads in open phases" on storage.objects
+  for update to authenticated
+  using (
+    owner = (select auth.uid())
+    and starts_with(name, (select auth.uid())::text || '_')
+    and private.can_edit_uploads_in(bucket_id)
   )
   with check (
     owner = (select auth.uid())
-    and bucket_id ~ '^(image|pdf|video)-'
     and starts_with(name, (select auth.uid())::text || '_')
+    and private.can_edit_uploads_in(bucket_id)
+  );
+create policy "users delete own uploads in open phases" on storage.objects
+  for delete to authenticated
+  using (
+    owner = (select auth.uid())
+    and starts_with(name, (select auth.uid())::text || '_')
+    and private.can_edit_uploads_in(bucket_id)
   );

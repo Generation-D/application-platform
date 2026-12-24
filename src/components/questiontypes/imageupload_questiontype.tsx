@@ -18,7 +18,7 @@ import QuestionTypes, { DefaultQuestionTypeProps } from "./questiontypes";
 import { AwaitingChild } from "../layout/awaiting";
 import { SubmitButton } from "../submitButton";
 import { deleteImageUploadAnswer } from "@/actions/answers/deleteUpload";
-import { alertSaveFailed } from "@/utils/saveFeedback";
+import { alertSaveFailed, withSaveFeedback } from "@/utils/saveFeedback";
 
 const log = createLogger("components/questiontypes/imageupload_questiontype");
 
@@ -171,11 +171,17 @@ const ImageUploadQuestionType: React.FC<ImageUploadQuestionTypeProps> = ({
     }
   };
 
-  const handleDeleteOnClick = () => {
+  const handleDeleteOnClick = async () => {
     if (!iseditable) {
       return;
     }
-    deleteImageUploadAnswer(questionid, applicationid);
+    if (
+      !(await withSaveFeedback(
+        deleteImageUploadAnswer(questionid, applicationid),
+      ))
+    ) {
+      return;
+    }
     setTempAnswer("");
     setUploadedFile(null);
     updateAnswerState("");

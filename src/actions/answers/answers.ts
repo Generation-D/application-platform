@@ -200,12 +200,18 @@ export async function deleteAnswer(questionid: string) {
     questionid,
   );
   if (answerid != "") {
-    const { error: deleteAnswerError } = await supabase
+    const { data: deletedAnswers, error: deleteAnswerError } = await supabase
       .from("answer_table")
       .delete()
       .eq("questionid", questionid)
-      .eq("applicationid", applicationid);
+      .eq("applicationid", applicationid)
+      .select("answerid");
     throwIfSaveFailed(deleteAnswerError, log);
+    // RLS filters a refused delete (e.g. after the deadline) without an error.
+    if (!deletedAnswers?.length) {
+      log.error(`Answer ${answerid} was not deleted`);
+      throw new Error(SAVE_FAILED_MESSAGE);
+    }
   }
 }
 

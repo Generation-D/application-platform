@@ -16,7 +16,7 @@ import {
   saveUploadAnswer,
 } from "@/utils/uploadHelpers";
 import { deleteVideoUploadAnswer } from "@/actions/answers/deleteUpload";
-import { alertSaveFailed } from "@/utils/saveFeedback";
+import { alertSaveFailed, withSaveFeedback } from "@/utils/saveFeedback";
 
 const log = createLogger("components/questiontypes/videoupload_questiontype");
 
@@ -170,11 +170,17 @@ const VideoUploadQuestionType: React.FC<VideoUploadQuestionTypeProps> = ({
     }
   };
 
-  const handleDeleteOnClick = () => {
+  const handleDeleteOnClick = async () => {
     if (!iseditable) {
       return;
     }
-    deleteVideoUploadAnswer(questionid, applicationid);
+    if (
+      !(await withSaveFeedback(
+        deleteVideoUploadAnswer(questionid, applicationid),
+      ))
+    ) {
+      return;
+    }
     setTempAnswer("");
     setUploadedFile(null);
     updateAnswerState("");

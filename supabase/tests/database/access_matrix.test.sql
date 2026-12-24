@@ -1,5 +1,5 @@
 begin;
-select plan(53);
+select plan(59);
 
 create function pg_temp.applicant_a() returns uuid language sql immutable as $$ select 'a0000000-0000-0000-0000-00000000000a'::uuid $$;
 create function pg_temp.applicant_b() returns uuid language sql immutable as $$ select 'a0000000-0000-0000-0000-00000000000b'::uuid $$;
@@ -20,6 +20,7 @@ create function pg_temp.closed_question_2() returns uuid language sql immutable 
 create function pg_temp.closed_answer_a() returns uuid language sql immutable as $$ select 'd0000000-0000-0000-0000-0000000000a3'::uuid $$;
 create function pg_temp.short_text() returns text language sql immutable as $$ select 'shortText' $$;
 create function pg_temp.image_bucket() returns text language sql immutable as $$ select 'image-' || pg_temp.question_1() $$;
+create function pg_temp.closed_bucket() returns text language sql immutable as $$ select 'image-' || pg_temp.closed_question() $$;
 create function pg_temp.answer_a() returns uuid language sql immutable as $$ select 'd0000000-0000-0000-0000-00000000000a'::uuid $$;
 create function pg_temp.answer_b() returns uuid language sql immutable as $$ select 'd0000000-0000-0000-0000-00000000000b'::uuid $$;
 create function pg_temp.new_answer_a() returns uuid language sql immutable as $$ select 'd0000000-0000-0000-0000-0000000000a2'::uuid $$;
@@ -79,7 +80,11 @@ insert into public.short_text_answer_table (answerid, answertext) values
   (pg_temp.answer_b(), 'B'),
   (pg_temp.closed_answer_a(), 'submitted');
 
-insert into storage.buckets (id, name, public) values (pg_temp.image_bucket(), pg_temp.image_bucket(), false);
+insert into storage.buckets (id, name, public) values
+  (pg_temp.image_bucket(), pg_temp.image_bucket(), false),
+  (pg_temp.closed_bucket(), pg_temp.closed_bucket(), false);
+insert into storage.objects (bucket_id, name, owner) values
+  (pg_temp.closed_bucket(), pg_temp.applicant_a() || '_submitted.png', pg_temp.applicant_a());
 
 insert into public.phase_assignment_table (phase_id, user_role_1_id, user_role_2_id) values
   (pg_temp.open_phase(), pg_temp.applicant_a(), pg_temp.reviewer()),
@@ -163,6 +168,24 @@ select lives_ok(
   $$ insert into storage.objects (bucket_id, name, owner)
      values (pg_temp.image_bucket(), pg_temp.applicant_a() || '_matrix.png', pg_temp.applicant_a()) $$,
   'applicant: can upload own answer files');
+select isnt_empty(
+  $$ update storage.objects set metadata = '{}' where bucket_id = pg_temp.image_bucket() returning 1 $$,
+  'applicant: can replace own files in an open phase');
+set local storage.allow_delete_query = 'true';
+select isnt_empty(
+  $$ delete from storage.objects where bucket_id = pg_temp.image_bucket() returning 1 $$,
+  'applicant: can delete own files in an open phase');
+select is((select count(*) from storage.objects where bucket_id = pg_temp.closed_bucket()), 1::bigint, 'applicant: reads own submitted file after its phase ended');
+select throws_ok(
+  $$ insert into storage.objects (bucket_id, name, owner)
+     values (pg_temp.closed_bucket(), pg_temp.applicant_a() || '_late.png', pg_temp.applicant_a()) $$,
+  pg_temp.rls_violation(), null, 'applicant: cannot upload a file after its phase ended');
+select is_empty(
+  $$ update storage.objects set metadata = '{}' where bucket_id = pg_temp.closed_bucket() returning 1 $$,
+  'applicant: cannot replace a submitted file after its phase ended');
+select is_empty(
+  $$ delete from storage.objects where bucket_id = pg_temp.closed_bucket() returning 1 $$,
+  'applicant: cannot delete a submitted file after its phase ended');
 select throws_ok(
   $$ insert into storage.objects (bucket_id, name, owner)
      values (pg_temp.image_bucket(), pg_temp.applicant_b() || '_photo.png', pg_temp.applicant_a()) $$,
