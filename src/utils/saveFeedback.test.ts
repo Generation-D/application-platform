@@ -22,6 +22,17 @@ describe("createOptimisticSave", () => {
     expect(show).toHaveBeenLastCalledWith("A");
   });
 
+  it("tracks the pending value and drops it when the save fails", async () => {
+    const optimistic = createOptimisticSave("");
+    optimistic.setSaved("A");
+    const pending = optimistic.save("B", vi.fn(), () =>
+      Promise.reject(new Error("down")),
+    );
+    expect(optimistic.getCurrent()).toBe("B");
+    await pending;
+    expect(optimistic.getCurrent()).toBe("A");
+  });
+
   it("does not undo a newer selection when an older save fails", async () => {
     const show = vi.fn();
     const optimistic = createOptimisticSave("");

@@ -9,10 +9,15 @@ export function alertSaveFailed(error: unknown) {
 
 export function createOptimisticSave<T>(initial: T) {
   let saved = initial;
+  let current = initial;
   let latest = 0;
   return {
     setSaved(value: T) {
       saved = value;
+      current = value;
+    },
+    getCurrent() {
+      return current;
     },
     async save(
       value: T,
@@ -20,10 +25,12 @@ export function createOptimisticSave<T>(initial: T) {
       persist: () => Promise<unknown>,
     ) {
       const attempt = ++latest;
+      current = value;
       show(value);
       if (await withSaveFeedback(persist())) {
         saved = value;
       } else if (attempt === latest) {
+        current = saved;
         show(saved);
       }
     },
