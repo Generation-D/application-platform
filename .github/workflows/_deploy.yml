@@ -41,15 +41,58 @@ jobs:
             *) echo "::error::PORTAL_MODE must be open or closed, got '$PORTAL_MODE'"; exit 1 ;;
           esac
 
+      - name: Check server settings
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          missing=""
+          for name in DOMAIN DEPLOY_HOST DEPLOY_USER DEPLOY_SSH_KEY DEPLOY_KNOWN_HOSTS; do
+            if [ -z "${!name}" ]; then missing="$missing $name"; fi
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Not set for environment $DEPLOY_ENV:$missing"
+            exit 1
+          fi
+
+      - name: Check app settings
+        if: env.PORTAL_MODE == 'open'
+        env: &runtime-env
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          NEXT_PUBLIC_LOGFLARE_API_TOKEN: ${{ secrets.NEXT_PUBLIC_LOGFLARE_API_TOKEN }}
+          NEXT_PUBLIC_LOGFLARE_CLIENT_TOKEN: ${{ secrets.NEXT_PUBLIC_LOGFLARE_CLIENT_TOKEN }}
+          NEXT_PUBLIC_TURNSTILE_SITE_KEY: ${{ secrets.NEXT_PUBLIC_TURNSTILE_SITE_KEY }}
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          TURNSTILE_SECRET_KEY: ${{ secrets.TURNSTILE_SECRET_KEY }}
+        run: |
+          missing=""
+          for name in NEXT_PUBLIC_SUPABASE_URL NEXT_PUBLIC_SUPABASE_ANON_KEY SUPABASE_SERVICE_ROLE_KEY \
+            NEXT_PUBLIC_LOGFLARE_API_TOKEN NEXT_PUBLIC_LOGFLARE_CLIENT_TOKEN NEXT_PUBLIC_TURNSTILE_SITE_KEY \
+            SMTP_HOST SMTP_PORT SMTP_USER SMTP_PASSWORD TURNSTILE_SECRET_KEY; do
+            if [ -z "${!name}" ]; then missing="$missing $name"; fi
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Not set for environment $DEPLOY_ENV:$missing"
+            exit 1
+          fi
+
       - name: Checkout code
         uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref }}
 
+      # Unique per run, so redeploying a commit cannot overwrite the image to roll back to.
       - name: Compute image tags
         run: |
           sha=$(git rev-parse HEAD)
-          echo "IMAGE_TAG=$sha-$DEPLOY_ENV" >> "$GITHUB_ENV"
+          echo "IMAGE_TAG=$sha-$DEPLOY_ENV-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_ENV"
           echo "CADDY_TAG=$sha-caddy" >> "$GITHUB_ENV"
 
       - name: Set up Docker Buildx
@@ -92,13 +135,17 @@ jobs:
         env:
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
         run: |
           mkdir -p ~/.ssh
           echo "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
-          ssh-keyscan -H "$DEPLOY_HOST" >> ~/.ssh/known_hosts
-          echo "Host $DEPLOY_HOST" >> ~/.ssh/config
-          echo "  IdentityFile ~/.ssh/deploy_key" >> ~/.ssh/config
+          echo "$DEPLOY_KNOWN_HOSTS" >> ~/.ssh/known_hosts
+          {
+            echo "Host $DEPLOY_HOST"
+            echo "  IdentityFile ~/.ssh/deploy_key"
+            echo "  StrictHostKeyChecking yes"
+          } >> ~/.ssh/config
           echo "DOCKER_HOST=ssh://${{ secrets.DEPLOY_USER }}@$DEPLOY_HOST" >> "$GITHUB_ENV"
 
       - name: Remember running frontend image
@@ -108,19 +155,17 @@ jobs:
           echo "PREVIOUS_TAG=${previous##*:}" >> "$GITHUB_ENV"
           echo "Currently running: ${previous:-nothing}"
 
+      # Images of existing containers stay, so the running version remains available for a rollback.
+      - name: Remove unused images
+        run: |
+          docker ps -a --format '{{.Image}}' > used-images
+          docker images "$IMAGE" --filter dangling=false --format '{{.Repository}}:{{.Tag}}' \
+            | grep -vxFf used-images | xargs -r docker rmi || echo "::warning::Could not remove all unused images"
+          docker image prune -f
+
       - name: Deploy
-        env: &runtime-env
-          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
-          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-          NEXT_PUBLIC_LOGFLARE_API_TOKEN: ${{ secrets.NEXT_PUBLIC_LOGFLARE_API_TOKEN }}
-          NEXT_PUBLIC_LOGFLARE_CLIENT_TOKEN: ${{ secrets.NEXT_PUBLIC_LOGFLARE_CLIENT_TOKEN }}
-          NEXT_PUBLIC_TURNSTILE_SITE_KEY: ${{ secrets.NEXT_PUBLIC_TURNSTILE_SITE_KEY }}
-          SMTP_HOST: ${{ secrets.SMTP_HOST }}
-          SMTP_PORT: ${{ secrets.SMTP_PORT }}
-          SMTP_USER: ${{ secrets.SMTP_USER }}
-          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
-          TURNSTILE_SECRET_KEY: ${{ secrets.TURNSTILE_SECRET_KEY }}
+        id: deploy
+        env: *runtime-env
         run: |
           compose="docker compose -f compose.yml -f compose.server.yml"
           if [ "$PORTAL_MODE" = closed ]; then
@@ -136,7 +181,7 @@ jobs:
         id: health
         if: env.PORTAL_MODE == 'open'
         run: |
-          for i in $(seq 1 30); do
+          for _ in $(seq 1 30); do
             if curl -fsS --max-time 5 "https://$DOMAIN/api/health" | grep -q '"status":"ok"'; then
               echo "Healthy"
               exit 0
@@ -150,7 +195,7 @@ jobs:
       - name: Check closed page
         if: env.PORTAL_MODE == 'closed'
         run: |
-          for i in $(seq 1 30); do
+          for _ in $(seq 1 30); do
             if curl -fsS --max-time 5 "https://$DOMAIN/" | cmp -s - caddy/closed.html; then
               echo "Closed page is served"
               exit 0
@@ -162,7 +207,9 @@ jobs:
 
       # Only the app is rolled back; database migrations are not undone.
       - name: Roll back frontend
-        if: failure() && steps.health.outcome == 'failure' && env.PREVIOUS_TAG != ''
+        if: >-
+          failure() && env.PREVIOUS_TAG != '' &&
+          (steps.deploy.outcome == 'failure' || steps.health.outcome == 'failure')
         env: *runtime-env
         run: |
           echo "::warning::Rolling back frontend to $PREVIOUS_TAG"

@@ -9,7 +9,9 @@
             @http_error status 500 502 503 504
             handle_response @http_error {
                 rewrite * /down.html
-                file_server
+                file_server {
+                    status {rp.status_code}
+                }
             }
         }
     }

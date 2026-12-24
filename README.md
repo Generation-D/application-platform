@@ -376,9 +376,9 @@ exit 0
 Deployments run through GitHub Actions. Test and production share one workflow (`.github/workflows/_deploy.yml`), which:
 
 1. builds the frontend image with the environment's `NEXT_PUBLIC_*` values (Next.js inlines them at build time, so an image only works in the environment it was built for) and the Caddy image with `caddy/Caddyfile` baked in,
-2. pushes both to GHCR as `<commit-sha>-<environment>` and `<commit-sha>-caddy`,
-3. pulls and starts them on the server over SSH with `docker compose -f compose.yml -f compose.server.yml`,
-4. polls `https://<DOMAIN>/api/health` for up to 2.5 minutes and, if the app does not become healthy, rolls the frontend back to the image that ran before.
+2. pushes both to GHCR as `<commit-sha>-<environment>-<run>` and `<commit-sha>-caddy`,
+3. removes images no container uses from the server, then pulls and starts the new ones over SSH with `docker compose -f compose.yml -f compose.server.yml`,
+4. polls `https://<DOMAIN>/api/health` for up to 2.5 minutes and, if starting the containers fails or the app does not become healthy, rolls the frontend back to the image that ran before.
 
 Database migrations, `process:config` and `sync:texts` are **not** part of the deployment; run them separately as described in [Remote DB Workflow](#remote-db-workflow). A rollback only replaces the frontend image, so keep migrations compatible with the previous release.
 
@@ -402,7 +402,7 @@ To roll back, open **Actions → Deploy Production → Run workflow**, choose th
 
 ### Health check
 
-`GET /api/health` returns `{"status":"ok"}` when the app can reach Supabase and `503` otherwise. Caddy routes it past the down page, so it reflects the real app status.
+`GET /api/health` returns `{"status":"ok"}` when Supabase Auth is reachable and the app can read the database with its service role key, and `503` otherwise. Caddy routes it past the down page, so it reflects the real app status.
 
 ### Closing the portal
 
@@ -425,10 +425,11 @@ Under **Settings → Environments**, create `test` and `production`. Each needs:
 - Variable `PORTAL_MODE` (optional): `open` (default) or `closed`, see [Closing the portal](#closing-the-portal)
 - Secrets:
   - `DEPLOY_HOST`, `DEPLOY_SSH_KEY`: server address and private SSH key
+  - `DEPLOY_KNOWN_HOSTS`: the server's SSH host key, i.e. the output of `ssh-keyscan <DEPLOY_HOST>`. Compare its fingerprint (`ssh-keyscan <DEPLOY_HOST> | ssh-keygen -lf -`) with the one shown on the server by `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`. Update it when the server is reinstalled.
   - `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`: that environment's Supabase project
   - `NEXT_PUBLIC_LOGFLARE_API_TOKEN`, `NEXT_PUBLIC_LOGFLARE_CLIENT_TOKEN`
 
-`DEPLOY_USER`, `NEXT_PUBLIC_TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` and `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` can be repository secrets shared by both environments. An environment secret with the same name overrides a repository secret.
+`DEPLOY_USER`, `NEXT_PUBLIC_TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` and `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` can be repository secrets shared by both environments. An environment secret with the same name overrides a repository secret. Do not store the per-environment secrets above as repository secrets: an environment that lacks one would silently use it, so a test deployment could reach production. The workflow stops before building if a setting is missing.
 
 For `production`, restrict **Deployment branches and tags** to tags matching `v*` and optionally add required reviewers, so every release waits for approval.
 
