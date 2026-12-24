@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import {
   isSameWallClock,
+  isValidPassword,
+  passwordRequirements,
   preferredTimeZoneToISO,
   setToPrefferedTimeZone,
 } from "@/utils/helpers";
@@ -53,5 +55,32 @@ describe("isSameWallClock", () => {
     expect(isSameWallClock("2026-10-25T02:31", "2026-10-25T02:30")).toBe(false);
     expect(isSameWallClock("", "2026-10-25T02:30")).toBe(false);
     expect(isSameWallClock("", "")).toBe(true);
+  });
+});
+
+describe("password rules", () => {
+  const passwordOfLength = (length: number) => "Aa1!".padEnd(length, "x");
+
+  it.each([
+    [7, false],
+    [8, true],
+    [72, true],
+    [73, false],
+  ])("with %i characters is valid: %s", (length, valid) => {
+    expect(isValidPassword(passwordOfLength(length))).toBe(valid);
+  });
+
+  it.each([
+    ["8 bis 72 Zeichen", "Aa1!"],
+    ["Ein Großbuchstabe", "valid-passw0rd"],
+    ["Ein Kleinbuchstabe", "VALID-PASSW0RD"],
+    ["Eine Zahl", "Valid-Password"],
+    ["Ein Sonderzeichen", "ValidPassw0rd"],
+  ])("reports only the missing rule: %s", (rule, password) => {
+    const failed = passwordRequirements
+      .filter((requirement) => !requirement.test(password))
+      .map((requirement) => requirement.text);
+    expect(failed).toEqual([rule]);
+    expect(isValidPassword(password)).toBe(false);
   });
 });
