@@ -183,9 +183,9 @@ content_path = "./supabase/templates/recovery.html"
 # Use a production-ready SMTP server
 [auth.email.smtp]
 enabled = true
-host = "mail.your-server.de"
-port = 587
-user = "no-reply@generation-d.org"
+host = "env(SMTP_HOST)"
+port = "env(SMTP_PORT)"
+user = "env(SMTP_USER)"
 pass = "env(SMTP_PASSWORD)"
 admin_email = "no-reply@generation-d.org"
 sender_name = "Generation-D Bewerbung"

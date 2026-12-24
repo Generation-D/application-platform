@@ -16,6 +16,7 @@ import {
   fetchUploadAnswer,
   saveUploadAnswer,
 } from "@/utils/uploadHelpers";
+import { alertSaveFailed, withSaveFeedback } from "@/utils/saveFeedback";
 
 const log = createLogger("components/questiontypes/pdfupload_questiontype");
 
@@ -169,11 +170,17 @@ const PDFUploadQuestionType: React.FC<PDFUploadQuestionTypeProps> = ({
     }
   };
 
-  const handleDeleteOnClick = () => {
+  const handleDeleteOnClick = async () => {
     if (!iseditable) {
       return;
     }
-    deletePdfUploadAnswer(questionid, applicationid);
+    if (
+      !(await withSaveFeedback(
+        deletePdfUploadAnswer(questionid, applicationid),
+      ))
+    ) {
+      return;
+    }
     setTempAnswer("");
     updateAnswerState("");
     setWasUploaded(false);
@@ -197,6 +204,9 @@ const PDFUploadQuestionType: React.FC<PDFUploadQuestionTypeProps> = ({
       await savePdfUploadAnswer(questionid, formData, maxfilesizeinmb);
     } catch (error) {
       log.error(JSON.stringify(error));
+      alertSaveFailed(error);
+      setIsLoading(false);
+      return;
     }
     updateAnswerState(tempAnswer);
     setTempAnswer("");

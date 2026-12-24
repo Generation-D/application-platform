@@ -1,4 +1,4 @@
-import { TZDate } from "@date-fns/tz";
+import { TZDate, tzOffset } from "@date-fns/tz";
 import { format } from "date-fns";
 
 export const getURL = () => {
@@ -10,7 +10,22 @@ export const getURL = () => {
   return url;
 };
 
+export const safeRelativePath = (next: string | null | undefined) => {
+  if (!next) return "";
+  const path = next.replace(/^\/+/, "");
+  return /^[A-Za-z0-9\-_/]*$/.test(path) ? path : "";
+};
+
+export function normalizeEmail(email: string) {
+  return email
+    .trim()
+    .toLowerCase()
+    .replace(/@googlemail\.com$/, "@gmail.com");
+}
+
 const TIMEZONE = "Europe/Berlin";
+const MINUTE_IN_MS = 60 * 1000;
+const DAY_IN_MS = 24 * 60 * MINUTE_IN_MS;
 
 export function createCurrentTimestamp() {
   const zonedDate = new TZDate(new Date(), TIMEZONE);
@@ -24,6 +39,26 @@ export function setToPrefferedTimeZone(dateString: string) {
   // Parse the input string and move it to Berlin time
   const zonedDate = new TZDate(new Date(dateString), TIMEZONE);
   return format(zonedDate, "yyyy-MM-dd'T'HH:mm:ss.SSS");
+}
+
+function wallClockToMs(wallClock: string) {
+  return Date.parse(`${wallClock}Z`);
+}
+
+export function isSameWallClock(a: string, b: string) {
+  return a === b || wallClockToMs(a) === wallClockToMs(b);
+}
+
+// When clocks change, a skipped time returns null and a repeated time means its first occurrence.
+export function preferredTimeZoneToISO(wallClock: string) {
+  const wallClockMs = wallClockToMs(wallClock);
+  const [instant] = [-DAY_IN_MS, DAY_IN_MS]
+    .map((shift) => tzOffset(TIMEZONE, new Date(wallClockMs + shift)))
+    .map((offset) => ({ offset, ms: wallClockMs - offset * MINUTE_IN_MS }))
+    .filter(({ offset, ms }) => tzOffset(TIMEZONE, new Date(ms)) === offset)
+    .map(({ ms }) => ms)
+    .sort((a, b) => a - b);
+  return instant === undefined ? null : new Date(instant).toISOString();
 }
 
 export function transformReadableDate(dateString: string) {
