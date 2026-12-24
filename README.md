@@ -305,13 +305,7 @@ Routing:
 
 ## Logging
 
-Using Pino and Logflare for logging.
-Set the following Environment Variables:
-
-- NEXT_PUBLIC_LOGFLARE_API_TOKEN
-- NEXT_PUBLIC_LOGFLARE_CLIENT_TOKEN
-- LOGFLARE_API_TOKEN
-- LOGFLARE_SERVER_TOKEN
+The app logs with Pino to the container output. Read the logs on the server with `docker logs frontend`; every deployment replaces the container, so older logs are gone afterwards.
 
 The code is located under /src/logger/logger.ts
 
@@ -424,12 +418,11 @@ Under **Settings → Environments**, create `test` and `production`. Each needs:
 - Variable `DOMAIN`: the bare domain without protocol, e.g. `bewerbung-test.generation-d.org`
 - Variable `PORTAL_MODE` (optional): `open` (default) or `closed`, see [Closing the portal](#closing-the-portal)
 - Secrets:
-  - `DEPLOY_HOST`, `DEPLOY_SSH_KEY`: server address and private SSH key
+  - `DEPLOY_HOST`: server address
   - `DEPLOY_KNOWN_HOSTS`: the server's SSH host key, i.e. the output of `ssh-keyscan <DEPLOY_HOST>`. Compare its fingerprint (`ssh-keyscan <DEPLOY_HOST> | ssh-keygen -lf -`) with the one shown on the server by `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`. Update it when the server is reinstalled.
   - `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`: that environment's Supabase project
-  - `NEXT_PUBLIC_LOGFLARE_API_TOKEN`, `NEXT_PUBLIC_LOGFLARE_CLIENT_TOKEN`
 
-`DEPLOY_USER`, `NEXT_PUBLIC_TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` and `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` can be repository secrets shared by both environments. An environment secret with the same name overrides a repository secret. Do not store the per-environment secrets above as repository secrets: an environment that lacks one would silently use it, so a test deployment could reach production. The workflow stops before building if a setting is missing.
+`DEPLOY_USER`, `DEPLOY_SSH_KEY` (private key), `NEXT_PUBLIC_TURNSTILE_SITE_KEY` and `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` can be repository secrets shared by both environments. An environment secret with the same name overrides a repository secret. Do not store the per-environment secrets above as repository secrets: an environment that lacks one would silently use it, so a test deployment could reach production. The workflow stops before building if a setting is missing.
 
 For `production`, restrict **Deployment branches and tags** to tags matching `v*` and optionally add required reviewers, so every release waits for approval.
 
