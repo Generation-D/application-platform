@@ -29,17 +29,17 @@ jobs:
 
           # Use JSON output for reliable parsing
           NEXT_PUBLIC_SUPABASE_URL=$(supabase status -o json | jq -r '.API_URL')
-          NEXT_PUBLIC_SUPABASE_ANON_KEY=$(supabase status -o json | jq -r '.ANON_KEY')
-          SUPABASE_SERVICE_ROLE_KEY=$(supabase status -o json | jq -r '.SERVICE_ROLE_KEY')
+          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=$(supabase status -o json | jq -r '.PUBLISHABLE_KEY')
+          SUPABASE_SECRET_KEY=$(supabase status -o json | jq -r '.SECRET_KEY')
 
           echo "NEXT_PUBLIC_SUPABASE_URL=$NEXT_PUBLIC_SUPABASE_URL" >> ./.env
-          echo "NEXT_PUBLIC_SUPABASE_ANON_KEY=$NEXT_PUBLIC_SUPABASE_ANON_KEY" >> ./.env
-          echo "SUPABASE_SERVICE_ROLE_KEY=$SUPABASE_SERVICE_ROLE_KEY" >> ./.env
+          echo "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=$NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY" >> ./.env
+          echo "SUPABASE_SECRET_KEY=$SUPABASE_SECRET_KEY" >> ./.env
 
           echo "Supabase configuration:"
           echo "  API URL: $NEXT_PUBLIC_SUPABASE_URL"
-          echo "  Anon Key: ${NEXT_PUBLIC_SUPABASE_ANON_KEY:0:20}..."
-          echo "  Service Role Key: ${SUPABASE_SERVICE_ROLE_KEY:0:20}..."
+          echo "  Publishable Key: ${NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:0:20}..."
+          echo "  Secret Key: ${SUPABASE_SECRET_KEY:0:20}..."
       - run: supabase db lint
       - run: supabase test db
       - run: npm ci

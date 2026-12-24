@@ -7,7 +7,7 @@ async function checkAuth(signal: AbortSignal) {
   const res = await fetch(
     `${process.env.NEXT_PUBLIC_SUPABASE_URL}/auth/v1/health`,
     {
-      headers: { apikey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY! },
+      headers: { apikey: process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY! },
       cache: "no-store",
       signal,
     },

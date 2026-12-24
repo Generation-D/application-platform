@@ -396,7 +396,7 @@ To roll back, open **Actions → Deploy Production → Run workflow**, choose th
 
 ### Health check
 
-`GET /api/health` returns `{"status":"ok"}` when Supabase Auth is reachable and the app can read the database with its service role key, and `503` otherwise. Caddy routes it past the down page, so it reflects the real app status.
+`GET /api/health` returns `{"status":"ok"}` when Supabase Auth is reachable and the app can read the database with its secret key, and `503` otherwise. Caddy routes it past the down page, so it reflects the real app status.
 
 ### Closing the portal
 
@@ -420,7 +420,7 @@ Under **Settings → Environments**, create `test` and `production`. Each needs:
 - Secrets:
   - `DEPLOY_HOST`: server address
   - `DEPLOY_KNOWN_HOSTS`: the server's SSH host key, i.e. the output of `ssh-keyscan <DEPLOY_HOST>`. Compare its fingerprint (`ssh-keyscan <DEPLOY_HOST> | ssh-keygen -lf -`) with the one shown on the server by `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`. Update it when the server is reinstalled.
-  - `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`: that environment's Supabase project
+  - `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY`: that environment's Supabase project
 
 `DEPLOY_USER`, `DEPLOY_SSH_KEY` (private key), `NEXT_PUBLIC_TURNSTILE_SITE_KEY` and `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` can be repository secrets shared by both environments. An environment secret with the same name overrides a repository secret. Do not store the per-environment secrets above as repository secrets: an environment that lacks one would silently use it, so a test deployment could reach production. The workflow stops before building if a setting is missing.
 
