@@ -75,7 +75,8 @@ describe("password rules", () => {
     ["Ein Großbuchstabe", "valid-passw0rd"],
     ["Ein Kleinbuchstabe", "VALID-PASSW0RD"],
     ["Eine Zahl", "Valid-Password"],
-    ["Ein Sonderzeichen", "ValidPassw0rd"],
+    ["Ein Sonderzeichen (z. B. ! ? # -)", "ValidPassw0rd"],
+    ["Ein Sonderzeichen (z. B. ! ? # -)", "Gültig Passw0rd€"],
   ])("reports only the missing rule: %s", (rule, password) => {
     const failed = passwordRequirements
       .filter((requirement) => !requirement.test(password))

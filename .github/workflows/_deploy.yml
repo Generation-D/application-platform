@@ -1,0 +1,212 @@
+name: Deploy
+
+on:
+  workflow_call:
+    inputs:
+      environment:
+        description: "GitHub environment to deploy to (test or production)"
+        required: true
+        type: string
+      ref:
+        description: "Branch, tag or commit SHA to deploy"
+        required: true
+        type: string
+
+env:
+  IMAGE: ghcr.io/generation-d/application-platform
+
+jobs:
+  # One job on purpose: each job with an environment needs its own approval on production.
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: ${{ inputs.environment }}
+      url: https://${{ vars.DOMAIN }}
+    concurrency:
+      group: deploy-${{ inputs.environment }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: write
+    env:
+      DOMAIN: ${{ vars.DOMAIN }}
+      DEPLOY_ENV: ${{ inputs.environment }}
+      PORTAL_MODE: ${{ vars.PORTAL_MODE || 'open' }}
+    steps:
+      # Caddy refuses to start with any other value, so fail before touching the server.
+      - name: Check portal mode
+        run: |
+          case "$PORTAL_MODE" in
+            open|closed) echo "Portal mode: $PORTAL_MODE" ;;
+            *) echo "::error::PORTAL_MODE must be open or closed, got '$PORTAL_MODE'"; exit 1 ;;
+          esac
+
+      - name: Check server settings
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          missing=""
+          for name in DOMAIN DEPLOY_HOST DEPLOY_USER DEPLOY_SSH_KEY DEPLOY_KNOWN_HOSTS; do
+            if [ -z "${!name}" ]; then missing="$missing $name"; fi
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Not set for environment $DEPLOY_ENV:$missing"
+            exit 1
+          fi
+
+      - name: Check app settings
+        if: env.PORTAL_MODE == 'open'
+        env: &runtime-env
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          NEXT_PUBLIC_TURNSTILE_SITE_KEY: ${{ secrets.NEXT_PUBLIC_TURNSTILE_SITE_KEY }}
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+        run: |
+          missing=""
+          for name in NEXT_PUBLIC_SUPABASE_URL NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY SUPABASE_SECRET_KEY \
+            NEXT_PUBLIC_TURNSTILE_SITE_KEY SMTP_HOST SMTP_PORT SMTP_USER SMTP_PASSWORD; do
+            if [ -z "${!name}" ]; then missing="$missing $name"; fi
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Not set for environment $DEPLOY_ENV:$missing"
+            exit 1
+          fi
+
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+
+      # Unique per run, so redeploying a commit cannot overwrite the image to roll back to.
+      - name: Compute image tags
+        run: |
+          sha=$(git rev-parse HEAD)
+          echo "IMAGE_TAG=$sha-$DEPLOY_ENV-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_ENV"
+          echo "CADDY_TAG=$sha-caddy" >> "$GITHUB_ENV"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      # The remote daemon also pulls with these credentials, so the servers store none.
+      - name: Login to GitHub Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # NEXT_PUBLIC_* values are inlined at build time, so every image is tied to one environment.
+      - name: Build and push frontend
+        if: env.PORTAL_MODE == 'open'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: build
+          push: true
+          tags: ${{ env.IMAGE }}:${{ env.IMAGE_TAG }}
+          build-args: |
+            NEXT_PUBLIC_SITE_URL=${{ vars.DOMAIN }}
+            NEXT_PUBLIC_SUPABASE_URL=${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+            NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=${{ secrets.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
+            NEXT_PUBLIC_TURNSTILE_SITE_KEY=${{ secrets.NEXT_PUBLIC_TURNSTILE_SITE_KEY }}
+
+      - name: Build and push Caddy
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: reverse_proxy
+          push: true
+          tags: ${{ env.IMAGE }}:${{ env.CADDY_TAG }}
+
+      - name: Setup SSH
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          mkdir -p ~/.ssh
+          echo "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          echo "$DEPLOY_KNOWN_HOSTS" >> ~/.ssh/known_hosts
+          {
+            echo "Host $DEPLOY_HOST"
+            echo "  IdentityFile ~/.ssh/deploy_key"
+            echo "  StrictHostKeyChecking yes"
+          } >> ~/.ssh/config
+          echo "DOCKER_HOST=ssh://$DEPLOY_USER@$DEPLOY_HOST" >> "$GITHUB_ENV"
+
+      - name: Remember running frontend image
+        if: env.PORTAL_MODE == 'open'
+        run: |
+          previous=$(docker inspect frontend --format '{{.Config.Image}}' 2>/dev/null || true)
+          echo "PREVIOUS_TAG=${previous##*:}" >> "$GITHUB_ENV"
+          echo "Currently running: ${previous:-nothing}"
+
+      # Images of existing containers stay, so the running version remains available for a rollback.
+      - name: Remove unused images
+        run: |
+          docker ps -a --format '{{.Image}}' > used-images
+          docker images "$IMAGE" --filter dangling=false --format '{{.Repository}}:{{.Tag}}' \
+            | grep -vxFf used-images | xargs -r docker rmi || echo "::warning::Could not remove all unused images"
+          docker image prune -f
+
+      - name: Deploy
+        id: deploy
+        env: *runtime-env
+        run: |
+          compose="docker compose -f compose.yml -f compose.server.yml"
+          if [ "$PORTAL_MODE" = closed ]; then
+            $compose pull caddy
+            $compose up -d --no-build --remove-orphans caddy
+            $compose rm --stop --force frontend
+          else
+            $compose pull
+            $compose up -d --no-build --remove-orphans
+          fi
+
+      - name: Health check
+        id: health
+        if: env.PORTAL_MODE == 'open'
+        run: |
+          for _ in $(seq 1 30); do
+            if curl -fsS --max-time 5 "https://$DOMAIN/api/health" | grep -q '"status":"ok"'; then
+              echo "Healthy"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::$DOMAIN is not healthy after deploying $IMAGE_TAG"
+          exit 1
+
+      # Without Accept-Encoding, Caddy serves the file unchanged, so it must match byte for byte.
+      - name: Check closed page
+        if: env.PORTAL_MODE == 'closed'
+        run: |
+          for _ in $(seq 1 30); do
+            if curl -fsS --max-time 5 "https://$DOMAIN/" | cmp -s - caddy/closed.html; then
+              echo "Closed page is served"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::$DOMAIN does not serve the closed page"
+          exit 1
+
+      # Only the app is rolled back; database migrations are not undone.
+      - name: Roll back frontend
+        if: >-
+          failure() && env.PREVIOUS_TAG != '' &&
+          (steps.deploy.outcome == 'failure' || steps.health.outcome == 'failure')
+        env: *runtime-env
+        run: |
+          echo "::warning::Rolling back frontend to $PREVIOUS_TAG"
+          IMAGE_TAG="$PREVIOUS_TAG" docker compose -f compose.yml -f compose.server.yml \
+            up -d --no-build frontend

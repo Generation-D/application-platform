@@ -95,7 +95,11 @@ export const passwordRequirements: {
   { text: "Ein Großbuchstabe", test: (pw) => /[A-Z]/.test(pw) },
   { text: "Ein Kleinbuchstabe", test: (pw) => /[a-z]/.test(pw) },
   { text: "Eine Zahl", test: (pw) => /[0-9]/.test(pw) },
-  { text: "Ein Sonderzeichen", test: (pw) => /[^A-Za-z0-9]/.test(pw) },
+  // Supabase Auth only counts ASCII punctuation, not umlauts, € or spaces.
+  {
+    text: "Ein Sonderzeichen (z. B. ! ? # -)",
+    test: (pw) => /[!-/:-@[-`{-~]/.test(pw),
+  },
 ];
 
 export function isValidPassword(password: string): boolean {

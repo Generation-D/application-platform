@@ -7,6 +7,7 @@ import { useActionState } from "react";
 import { sendResetPasswordLinkFromSettings } from "@/actions/auth";
 
 import { SubmitButton } from "../submitButton";
+import CaptchaField from "./captcha-field";
 
 export default function SendPasswordResetForm({ email }: { email: string }) {
   const initialState = {
@@ -19,6 +20,7 @@ export default function SendPasswordResetForm({ email }: { email: string }) {
     initialState,
   );
   const [timer, setTimer] = useState(0);
+  const [captchaToken, setCaptchaToken] = useState("");
   useEffect(() => {
     let countdown: NodeJS.Timeout;
 
@@ -43,16 +45,20 @@ export default function SendPasswordResetForm({ email }: { email: string }) {
       >
         {state?.message}
       </div>
+      <CaptchaField
+        token={captchaToken}
+        onTokenChange={setCaptchaToken}
+        actionState={state}
+      />
       <div>
-        {buttonVisible ? (
+        {!buttonVisible && <p>Erneut senden erst in {timer}s möglich!</p>}
+        {buttonVisible && captchaToken && (
           <SubmitButton
             text={`${
               state?.message == "" ? "Link senden" : "Link erneut senden"
             }`}
             expanded={false}
           />
-        ) : (
-          <p>Erneut senden erst in {timer}s möglich!</p>
         )}
       </div>
     </form>

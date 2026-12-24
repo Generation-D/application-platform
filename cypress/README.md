@@ -13,8 +13,8 @@ When started you can find the url of the supabase website in the terminal (i.e. 
 Replace the following keys in `frontend/.env` by the values displayed on the terminal (not necessary if already done):
 
 - NEXT_PUBLIC_SUPABASE_URL (API URL)
-- NEXT_PUBLIC_SUPABASE_ANON_KEY (anon key)
-- SUPABASE_SERVICE_ROLE_KEY (service_role key)
+- NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY (publishable key)
+- SUPABASE_SECRET_KEY (secret key)
 
 Make sure that you use the local db credentials!
 

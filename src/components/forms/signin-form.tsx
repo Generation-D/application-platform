@@ -1,12 +1,12 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { useActionState } from "react";
 import { signInUser } from "@/actions/auth";
-import { Turnstile, TurnstileInstance } from "@marsidev/react-turnstile";
 import ForgottenPasswordForm from "./forgottenpassword-form";
 import Popup from "../layout/popup";
 import { SubmitButton } from "../submitButton";
+import CaptchaField from "./captcha-field";
 
 export interface messageType {
   message: string;
@@ -21,7 +21,6 @@ export default function SignInForm() {
   const [isPopupOpen, setPopupOpen] = useState(false);
   const [captchaToken, setCaptchaToken] = useState("");
   const [email, setEmail] = useState("");
-  const ref = useRef<TurnstileInstance>(null);
 
   const togglePopup = () => {
     setPopupOpen(!isPopupOpen);
@@ -92,27 +91,11 @@ export default function SignInForm() {
         </div>
         <div className="text-red-600 italic">{state?.message}</div>
 
-        <div className="flex justify-center mx-auto">
-          <Turnstile
-            ref={ref}
-            siteKey={process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY!}
-            onSuccess={(token) => setCaptchaToken(token)}
-            onExpire={() => {
-              ref.current?.reset();
-              setCaptchaToken("");
-            }}
-            onError={() => {
-              ref.current?.reset();
-              setCaptchaToken("");
-            }}
-            options={{
-              theme: "light",
-              language: "de",
-            }}
-          />
-        </div>
-
-        <input type="hidden" name="captcha" id="captcha" value={captchaToken} />
+        <CaptchaField
+          token={captchaToken}
+          onTokenChange={setCaptchaToken}
+          actionState={state}
+        />
 
         <div className={`${captchaToken ? "" : "hidden"}`}>
           <SubmitButton text={"Bestätigen"} expanded={true} />
