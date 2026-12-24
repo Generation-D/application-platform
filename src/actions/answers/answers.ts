@@ -189,10 +189,16 @@ export async function saveAnswerClient(questionid: string) {
 export async function deleteAnswer(questionid: string) {
   const supabase = await getSupabaseCookiesUtilClient();
   const user = await getCurrentUser(supabase);
-  const applicationid = await getApplicationIdOfCurrentUser(supabase, user);
-  if (!applicationid) {
+  const { data: application, error: applicationError } = await supabase
+    .from("application_table")
+    .select("applicationid")
+    .eq("userid", user.id)
+    .maybeSingle();
+  throwIfSaveFailed(applicationError, log);
+  if (!application) {
     return;
   }
+  const { applicationid } = application;
   const answerid = await fetchAnswerId(
     supabase,
     user,

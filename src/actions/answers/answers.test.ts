@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { selectDeleted, removeFile } = vi.hoisted(() => ({
+const { selectDeleted, removeFile, application } = vi.hoisted(() => ({
+  application: vi.fn(),
   selectDeleted: vi.fn(),
   removeFile: vi.fn(),
 }));
@@ -24,13 +25,9 @@ vi.mock("@/supabase-utils/cookiesUtilClient", () => ({
   getSupabaseCookiesUtilClient: async () => ({
     auth: { getUser: async () => ({ data: { user: { id: "user" } } }) },
     from: (table: string) =>
-      chain({
-        data:
-          table === "application_table"
-            ? { applicationid: "application" }
-            : { answerid: "answer" },
-        error: null,
-      }),
+      table === "application_table"
+        ? chain(application())
+        : chain({ data: { answerid: "answer" }, error: null }),
     rpc: () => chain({ data: { imagename: "photo.png" }, error: null }),
     storage: { from: () => ({ remove: removeFile }) },
   }),
@@ -42,6 +39,10 @@ import { SAVE_FAILED_MESSAGE } from "@/actions/answers/saveErrors";
 
 describe("deleting an existing answer", () => {
   beforeEach(() => {
+    application.mockReset().mockReturnValue({
+      data: { applicationid: "application" },
+      error: null,
+    });
     selectDeleted.mockReset();
     removeFile.mockReset().mockResolvedValue({ error: null });
   });
@@ -68,6 +69,23 @@ describe("deleting an existing answer", () => {
       deleteImageUploadAnswer("question", "application"),
     ).rejects.toThrow(SAVE_FAILED_MESSAGE);
     expect(removeFile).not.toHaveBeenCalled();
+  });
+
+  it("keeps the answer and file when the application lookup fails", async () => {
+    application.mockReturnValue({ data: null, error: { message: "down" } });
+
+    await expect(
+      deleteImageUploadAnswer("question", "application"),
+    ).rejects.toThrow(SAVE_FAILED_MESSAGE);
+    expect(selectDeleted).not.toHaveBeenCalled();
+    expect(removeFile).not.toHaveBeenCalled();
+  });
+
+  it("has nothing to delete without an application", async () => {
+    application.mockReturnValue({ data: null, error: null });
+
+    await expect(deleteAnswer("question")).resolves.toBeUndefined();
+    expect(selectDeleted).not.toHaveBeenCalled();
   });
 
   it("removes the uploaded file after deleting its answer", async () => {

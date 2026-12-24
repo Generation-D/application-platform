@@ -277,7 +277,7 @@ as $$
   select exists (
     select 1 from public.application_table
     where applicationid = application_id and userid = auth.uid()
-  )
+  ) and private.current_user_role() is not null
 $$;
 
 create function private.owns_answer(answer_id uuid)
@@ -290,22 +290,39 @@ as $$
     from public.answer_table answer
     join public.application_table application using (applicationid)
     where answer.answerid = answer_id and application.userid = auth.uid()
-  )
+  ) and private.current_user_role() is not null
 $$;
 
--- Applicants may only change answers while the question's phase is open, as the form enforces.
-create function private.can_edit_answer_for(application_id uuid, question_id uuid)
+-- Mirrors the phase page: only open phases, and none after a rejection in an earlier evaluated phase.
+create function private.can_edit_question(question_id uuid)
 returns boolean
 language sql stable security definer
 set search_path = ''
 as $$
-  select private.owns_application(application_id) and exists (
+  select private.current_user_role() is not null and exists (
     select 1
     from public.question_table question
     join public.phase_table phase using (phaseid)
     where question.questionid = question_id
       and now() between phase.startdate and phase.enddate
+      and not exists (
+        select 1
+        from public.phase_outcome_table outcome
+        join public.phase_table earlier on earlier.phaseid = outcome.phase_id
+        where outcome.user_id = auth.uid()
+          and not outcome.outcome
+          and earlier.phaseorder < phase.phaseorder
+          and earlier.finished_evaluation is not null
+      )
   )
+$$;
+
+create function private.can_edit_answer_for(application_id uuid, question_id uuid)
+returns boolean
+language sql stable security definer
+set search_path = ''
+as $$
+  select private.owns_application(application_id) and private.can_edit_question(question_id)
 $$;
 
 create function private.can_edit_answer(answer_id uuid)
@@ -329,13 +346,12 @@ as $$
   select exists (
     select 1
     from public.question_table question
-    join public.phase_table phase using (phaseid)
     where bucket in (
         'image-' || question.questionid,
         'pdf-' || question.questionid,
         'video-' || question.questionid
       )
-      and now() between phase.startdate and phase.enddate
+      and private.can_edit_question(question.questionid)
   )
 $$;
 
@@ -366,7 +382,7 @@ create policy "read own profile" on public.user_profiles_table
 create policy "read own or as reviewer" on public.application_table
   for select to authenticated
   using (
-    userid = (select auth.uid())
+    (userid = (select auth.uid()) and (select private.current_user_role()) is not null)
     or (select private.current_user_role()) in (2, 3)
   );
 create policy "admin inserts" on public.application_table
@@ -474,6 +490,7 @@ create policy "admin or own finished" on public.phase_outcome_table
     (select private.current_user_role()) = 3
     or (
       user_id = (select auth.uid())
+      and (select private.current_user_role()) is not null
       and exists (
         select 1 from public.phase_table phase
         where phase.phaseid = phase_outcome_table.phase_id
@@ -489,6 +506,7 @@ create policy "own as reviewer or admin" on public.phase_assignment_table
     or (select private.current_user_role()) = 3
   );
 
+grant select, insert, update, delete on all tables in schema public to authenticated, service_role;
 revoke truncate, references, trigger on all tables in schema public from authenticated;
 revoke all on all tables in schema public from anon;
 revoke all on all sequences in schema public from anon;
@@ -702,6 +720,7 @@ create policy "users read own uploads" on storage.objects
   for select to authenticated
   using (
     owner = (select auth.uid())
+    and (select private.current_user_role()) is not null
     and bucket_id ~ '^(image|pdf|video)-'
     and starts_with(name, (select auth.uid())::text || '_')
   );

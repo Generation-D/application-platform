@@ -39,6 +39,22 @@ export function setToPrefferedTimeZone(dateString: string) {
   return format(zonedDate, "yyyy-MM-dd'T'HH:mm:ss.SSS");
 }
 
+export function preferredTimeZoneToISO(wallClock: string) {
+  const [year, month, day, hour, minute, second = 0] = wallClock
+    .split(/[-T:.]/)
+    .map(Number);
+  const zonedDate = new TZDate(
+    year,
+    month - 1,
+    day,
+    hour,
+    minute,
+    second,
+    TIMEZONE,
+  );
+  return new Date(zonedDate.getTime()).toISOString();
+}
+
 export function transformReadableDate(dateString: string) {
   if (!dateString) return "";
   const zonedDate = new TZDate(new Date(dateString), TIMEZONE);

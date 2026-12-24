@@ -12,7 +12,7 @@ import { useAppDispatch, useAppSelector } from "@/store/store";
 import QuestionTypes, { DefaultQuestionTypeProps } from "./questiontypes";
 import { DropdownOption } from "./utils/dropdown_option";
 import { AwaitingChild } from "../layout/awaiting";
-import { withSaveFeedback } from "@/utils/saveFeedback";
+import { createOptimisticSave } from "@/utils/saveFeedback";
 
 const log = createLogger("components/questiontypes/dropdown_questiontype");
 
@@ -54,6 +54,7 @@ const DropdownQuestionType: React.FC<DropdownQuestionTypeProps> = ({
     (state) => (state.answerReducer[questionid]?.answervalue as string) || "",
   );
   const [isLoading, setIsLoading] = useState(true);
+  const [optimisticSave] = useState(() => createOptimisticSave(""));
 
   const updateAnswerState = useCallback(
     (answervalue: string, answerid?: string) => {
@@ -76,6 +77,7 @@ const DropdownQuestionType: React.FC<DropdownQuestionTypeProps> = ({
           questionid,
           applicationid,
         );
+        optimisticSave.setSaved(savedAnswer.selectedoptions);
         updateAnswerState(savedAnswer.selectedoptions, savedAnswer.answerid);
       } catch (error) {
         log.error(JSON.stringify(error));
@@ -91,27 +93,21 @@ const DropdownQuestionType: React.FC<DropdownQuestionTypeProps> = ({
     selectedCondChoice,
     applicationid,
     updateAnswerState,
+    optimisticSave,
   ]);
 
-  const handleSingleChange = async (
-    event: React.ChangeEvent<HTMLSelectElement>,
-  ) => {
+  const handleSingleChange = (event: React.ChangeEvent<HTMLSelectElement>) => {
     if (!iseditable) {
       return;
     }
     const selectedOption =
       event.target.options[event.target.selectedIndex].text;
-    const selectedValue = event.target.value;
-    if (
-      await withSaveFeedback(saveDropdownAnswer(selectedOption, questionid))
-    ) {
-      updateAnswerState(selectedValue);
-    }
+    void optimisticSave.save(event.target.value, updateAnswerState, () =>
+      saveDropdownAnswer(selectedOption, questionid),
+    );
   };
 
-  const handleMultiChange = async (
-    event: React.ChangeEvent<HTMLSelectElement>,
-  ) => {
+  const handleMultiChange = (event: React.ChangeEvent<HTMLSelectElement>) => {
     if (!iseditable) {
       return;
     }
@@ -123,13 +119,10 @@ const DropdownQuestionType: React.FC<DropdownQuestionTypeProps> = ({
       (!mandatory || (selectedOptions.length >= minanswers && mandatory)) &&
       selectedOptions.length <= maxanswers
     ) {
-      if (
-        await withSaveFeedback(
-          saveDropdownAnswer(selectedOptions.join(", "), questionid),
-        )
-      ) {
-        updateAnswerState(selectedOptions.join(", "));
-      }
+      const newAnswer = selectedOptions.join(", ");
+      void optimisticSave.save(newAnswer, updateAnswerState, () =>
+        saveDropdownAnswer(newAnswer, questionid),
+      );
     } else {
       updateAnswerState(selectedOptions.join(", "));
       alert(

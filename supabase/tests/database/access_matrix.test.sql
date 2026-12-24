@@ -1,8 +1,9 @@
 begin;
-select plan(59);
+select plan(68);
 
 create function pg_temp.applicant_a() returns uuid language sql immutable as $$ select 'a0000000-0000-0000-0000-00000000000a'::uuid $$;
 create function pg_temp.applicant_b() returns uuid language sql immutable as $$ select 'a0000000-0000-0000-0000-00000000000b'::uuid $$;
+create function pg_temp.inactive_applicant() returns uuid language sql immutable as $$ select 'a0000000-0000-0000-0000-00000000000c'::uuid $$;
 create function pg_temp.reviewer() returns uuid language sql immutable as $$ select 'a0000000-0000-0000-0000-000000000001'::uuid $$;
 create function pg_temp.reviewer_2() returns uuid language sql immutable as $$ select 'a0000000-0000-0000-0000-000000000002'::uuid $$;
 create function pg_temp.inactive_reviewer() returns uuid language sql immutable as $$ select 'a0000000-0000-0000-0000-000000000003'::uuid $$;
@@ -11,6 +12,10 @@ create function pg_temp.inactive_admin() returns uuid language sql immutable as 
 
 create function pg_temp.application_a() returns uuid language sql immutable as $$ select 'b0000000-0000-0000-0000-00000000000a'::uuid $$;
 create function pg_temp.application_b() returns uuid language sql immutable as $$ select 'b0000000-0000-0000-0000-00000000000b'::uuid $$;
+create function pg_temp.inactive_application() returns uuid language sql immutable as $$ select 'b0000000-0000-0000-0000-00000000000c'::uuid $$;
+create function pg_temp.next_phase() returns uuid language sql immutable as $$ select 'c0000000-0000-0000-0000-000000000003'::uuid $$;
+create function pg_temp.next_question() returns uuid language sql immutable as $$ select 'c1000000-0000-0000-0000-000000000005'::uuid $$;
+create function pg_temp.inactive_answer() returns uuid language sql immutable as $$ select 'd0000000-0000-0000-0000-00000000000c'::uuid $$;
 create function pg_temp.open_phase() returns uuid language sql immutable as $$ select 'c0000000-0000-0000-0000-000000000001'::uuid $$;
 create function pg_temp.finished_phase() returns uuid language sql immutable as $$ select 'c0000000-0000-0000-0000-000000000002'::uuid $$;
 create function pg_temp.question_1() returns uuid language sql immutable as $$ select 'c1000000-0000-0000-0000-000000000001'::uuid $$;
@@ -21,6 +26,7 @@ create function pg_temp.closed_answer_a() returns uuid language sql immutable as
 create function pg_temp.short_text() returns text language sql immutable as $$ select 'shortText' $$;
 create function pg_temp.image_bucket() returns text language sql immutable as $$ select 'image-' || pg_temp.question_1() $$;
 create function pg_temp.closed_bucket() returns text language sql immutable as $$ select 'image-' || pg_temp.closed_question() $$;
+create function pg_temp.next_bucket() returns text language sql immutable as $$ select 'image-' || pg_temp.next_question() $$;
 create function pg_temp.answer_a() returns uuid language sql immutable as $$ select 'd0000000-0000-0000-0000-00000000000a'::uuid $$;
 create function pg_temp.answer_b() returns uuid language sql immutable as $$ select 'd0000000-0000-0000-0000-00000000000b'::uuid $$;
 create function pg_temp.new_answer_a() returns uuid language sql immutable as $$ select 'd0000000-0000-0000-0000-0000000000a2'::uuid $$;
@@ -46,6 +52,7 @@ $$;
 insert into auth.users (id, email, raw_app_meta_data) values
   (pg_temp.applicant_a(), 'applicant-a@matrix.invalid', pg_temp.email_signup()),
   (pg_temp.applicant_b(), 'applicant-b@matrix.invalid', pg_temp.email_signup()),
+  (pg_temp.inactive_applicant(), 'inactive-applicant@matrix.invalid', pg_temp.email_signup()),
   (pg_temp.reviewer(), 'reviewer@matrix.invalid', pg_temp.slack_signup()),
   (pg_temp.reviewer_2(), 'reviewer-2@matrix.invalid', pg_temp.slack_signup()),
   (pg_temp.inactive_reviewer(), 'inactive-reviewer@matrix.invalid', pg_temp.slack_signup()),
@@ -53,38 +60,45 @@ insert into auth.users (id, email, raw_app_meta_data) values
   (pg_temp.inactive_admin(), 'inactive-admin@matrix.invalid', pg_temp.email_signup());
 
 update public.user_profiles_table set isactive = false
-where userid in (pg_temp.inactive_reviewer(), pg_temp.inactive_admin());
+where userid in (pg_temp.inactive_applicant(), pg_temp.inactive_reviewer(), pg_temp.inactive_admin());
 update public.user_profiles_table set userrole = 3
 where userid in (pg_temp.admin(), pg_temp.inactive_admin());
 
 insert into public.application_table (applicationid, userid) values
   (pg_temp.application_a(), pg_temp.applicant_a()),
-  (pg_temp.application_b(), pg_temp.applicant_b());
+  (pg_temp.application_b(), pg_temp.applicant_b()),
+  (pg_temp.inactive_application(), pg_temp.inactive_applicant());
 
 insert into public.phase_table (phaseid, phasename, phaselabel, phaseorder, startdate, enddate, sectionsenabled, finished_evaluation) values
   (pg_temp.open_phase(), 'matrix-open', 'Open', 901, now() - pg_temp.one_day(), now() + pg_temp.one_day(), false, null),
-  (pg_temp.finished_phase(), 'matrix-done', 'Done', 902, now() - 2 * pg_temp.one_day(), now() - pg_temp.one_day(), false, now());
+  (pg_temp.finished_phase(), 'matrix-done', 'Done', 902, now() - 2 * pg_temp.one_day(), now() - pg_temp.one_day(), false, now()),
+  (pg_temp.next_phase(), 'matrix-next', 'Next', 903, now() - pg_temp.one_day(), now() + pg_temp.one_day(), false, null);
 
 insert into public.question_table (questionid, questiontype, questionorder, phaseid, mandatory, questiontext) values
   (pg_temp.question_1(), pg_temp.short_text(), 0, pg_temp.open_phase(), false, 'Q1'),
   (pg_temp.question_2(), pg_temp.short_text(), 1, pg_temp.open_phase(), false, 'Q2'),
   (pg_temp.closed_question(), pg_temp.short_text(), 0, pg_temp.finished_phase(), false, 'Closed'),
-  (pg_temp.closed_question_2(), pg_temp.short_text(), 1, pg_temp.finished_phase(), false, 'Closed 2');
+  (pg_temp.closed_question_2(), pg_temp.short_text(), 1, pg_temp.finished_phase(), false, 'Closed 2'),
+  (pg_temp.next_question(), pg_temp.short_text(), 0, pg_temp.next_phase(), false, 'Next');
 
 insert into public.answer_table (answerid, questionid, applicationid, created, lastupdated) values
   (pg_temp.answer_a(), pg_temp.question_1(), pg_temp.application_a(), now(), now()),
   (pg_temp.answer_b(), pg_temp.question_1(), pg_temp.application_b(), now(), now()),
-  (pg_temp.closed_answer_a(), pg_temp.closed_question(), pg_temp.application_a(), now(), now());
+  (pg_temp.closed_answer_a(), pg_temp.closed_question(), pg_temp.application_a(), now(), now()),
+  (pg_temp.inactive_answer(), pg_temp.question_1(), pg_temp.inactive_application(), now(), now());
 insert into public.short_text_answer_table (answerid, answertext) values
   (pg_temp.answer_a(), 'A'),
   (pg_temp.answer_b(), 'B'),
-  (pg_temp.closed_answer_a(), 'submitted');
+  (pg_temp.closed_answer_a(), 'submitted'),
+  (pg_temp.inactive_answer(), 'C');
 
 insert into storage.buckets (id, name, public) values
   (pg_temp.image_bucket(), pg_temp.image_bucket(), false),
-  (pg_temp.closed_bucket(), pg_temp.closed_bucket(), false);
+  (pg_temp.closed_bucket(), pg_temp.closed_bucket(), false),
+  (pg_temp.next_bucket(), pg_temp.next_bucket(), false);
 insert into storage.objects (bucket_id, name, owner) values
-  (pg_temp.closed_bucket(), pg_temp.applicant_a() || '_submitted.png', pg_temp.applicant_a());
+  (pg_temp.closed_bucket(), pg_temp.applicant_a() || '_submitted.png', pg_temp.applicant_a()),
+  (pg_temp.image_bucket(), pg_temp.inactive_applicant() || '_photo.png', pg_temp.inactive_applicant());
 
 insert into public.phase_assignment_table (phase_id, user_role_1_id, user_role_2_id) values
   (pg_temp.open_phase(), pg_temp.applicant_a(), pg_temp.reviewer()),
@@ -194,6 +208,33 @@ select throws_ok(
   $$ insert into storage.objects (bucket_id, name, owner)
      values ('evaluation-records', pg_temp.open_phase() || '/matching.json', pg_temp.applicant_a()) $$,
   pg_temp.rls_violation(), null, 'applicant: cannot write evaluation records');
+select lives_ok(
+  $$ insert into public.answer_table (questionid, applicationid) values (pg_temp.next_question(), pg_temp.application_a()) $$,
+  'accepted applicant: can answer in the next phase');
+reset role;
+
+select pg_temp.login(pg_temp.applicant_b());
+select throws_ok(
+  $$ insert into public.answer_table (questionid, applicationid) values (pg_temp.next_question(), pg_temp.application_b()) $$,
+  pg_temp.rls_violation(), null, 'rejected applicant: cannot answer in a later phase');
+select throws_ok(
+  $$ insert into storage.objects (bucket_id, name, owner)
+     values (pg_temp.next_bucket(), pg_temp.applicant_b() || '_matrix.png', pg_temp.applicant_b()) $$,
+  pg_temp.rls_violation(), null, 'rejected applicant: cannot upload in a later phase');
+reset role;
+
+select pg_temp.login(pg_temp.inactive_applicant());
+select is((select count(*) from public.application_table), 0::bigint, 'inactive applicant: reads no applications');
+select is((select count(*) from public.answer_table), 0::bigint, 'inactive applicant: reads no answers');
+select is((select count(*) from storage.objects), 0::bigint, 'inactive applicant: reads no files');
+select is((select count(*) from public.user_profiles_table), 1::bigint, 'inactive applicant: still reads own profile');
+select is_empty(
+  $$ update public.short_text_answer_table set answertext = pg_temp.tampered() returning 1 $$,
+  'inactive applicant: cannot change answers');
+select throws_ok(
+  $$ insert into storage.objects (bucket_id, name, owner)
+     values (pg_temp.image_bucket(), pg_temp.inactive_applicant() || '_late.png', pg_temp.inactive_applicant()) $$,
+  pg_temp.rls_violation(), null, 'inactive applicant: cannot upload files');
 reset role;
 
 select pg_temp.login(pg_temp.reviewer());

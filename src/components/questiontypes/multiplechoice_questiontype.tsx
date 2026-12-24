@@ -13,7 +13,7 @@ import { useAppDispatch, useAppSelector } from "@/store/store";
 import QuestionTypes, { DefaultQuestionTypeProps } from "./questiontypes";
 import { Choice } from "./utils/multiplechoice_choice";
 import { AwaitingChild } from "../layout/awaiting";
-import { withSaveFeedback } from "@/utils/saveFeedback";
+import { createOptimisticSave } from "@/utils/saveFeedback";
 
 const log = createLogger(
   "components/questiontypes/multiplechoice_questiontype",
@@ -58,6 +58,7 @@ const MultipleChoiceQuestionType: React.FC<MultipleChoiceQuestionTypeProps> = ({
     (state) => (state.answerReducer[questionid]?.answervalue as string) || "",
   );
   const [isLoading, setIsLoading] = useState(true);
+  const [optimisticSave] = useState(() => createOptimisticSave(""));
 
   const updateAnswerState = useCallback(
     (answervalue: string, answerid?: string) => {
@@ -80,6 +81,7 @@ const MultipleChoiceQuestionType: React.FC<MultipleChoiceQuestionTypeProps> = ({
           questionid,
           applicationid,
         );
+        optimisticSave.setSaved(savedAnswer.selectedchoice);
         updateAnswerState(savedAnswer.selectedchoice, savedAnswer.answerid);
       } catch (error) {
         log.error(JSON.stringify(error));
@@ -94,21 +96,20 @@ const MultipleChoiceQuestionType: React.FC<MultipleChoiceQuestionTypeProps> = ({
     selectedCondChoice,
     applicationid,
     updateAnswerState,
+    optimisticSave,
   ]);
 
-  const handleSingleChange = async (choice: Choice) => {
+  const handleSingleChange = (choice: Choice) => {
     if (!iseditable) {
       return;
     }
     const newAnswer = answer === choice.choiceid ? "" : choice.choiceid;
-    if (
-      await withSaveFeedback(saveMultipleChoiceAnswer(newAnswer, questionid))
-    ) {
-      updateAnswerState(newAnswer);
-    }
+    void optimisticSave.save(newAnswer, updateAnswerState, () =>
+      saveMultipleChoiceAnswer(newAnswer, questionid),
+    );
   };
 
-  const handleMultiChange = async (choice: Choice) => {
+  const handleMultiChange = (choice: Choice) => {
     if (!iseditable) {
       return;
     }
@@ -141,11 +142,9 @@ const MultipleChoiceQuestionType: React.FC<MultipleChoiceQuestionTypeProps> = ({
       );
     }
     const newAnswer = newChoices.join(", ");
-    if (
-      await withSaveFeedback(saveMultipleChoiceAnswer(newAnswer, questionid))
-    ) {
-      updateAnswerState(newAnswer);
-    }
+    void optimisticSave.save(newAnswer, updateAnswerState, () =>
+      saveMultipleChoiceAnswer(newAnswer, questionid),
+    );
   };
   return (
     <QuestionTypes

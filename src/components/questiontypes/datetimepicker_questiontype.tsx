@@ -8,7 +8,10 @@ import {
 import { createLogger } from "@/logger/logger";
 import { UpdateAnswer } from "@/store/slices/answerSlice";
 import { useAppDispatch, useAppSelector } from "@/store/store";
-import { setToPrefferedTimeZone } from "@/utils/helpers";
+import {
+  preferredTimeZoneToISO,
+  setToPrefferedTimeZone,
+} from "@/utils/helpers";
 
 import QuestionTypes, { DefaultQuestionTypeProps } from "./questiontypes";
 import { AwaitingChild } from "../layout/awaiting";
@@ -116,17 +119,15 @@ const DatetimePickerQuestionType: React.FC<DatetimePickerQuestionTypeProps> = ({
       await saveDateTime("", "");
       return;
     }
-    const selectedDate = new Date(event.target.value);
+    const selectedISO = preferredTimeZoneToISO(event.target.value);
+    const selectedDate = new Date(selectedISO);
     const minDateTime = mindatetime ? new Date(mindatetime) : null;
     const maxDateTime = maxdatetime ? new Date(maxdatetime) : null;
     if (
       (minDateTime === null || selectedDate >= minDateTime) &&
       (maxDateTime === null || selectedDate <= maxDateTime)
     ) {
-      await saveDateTime(
-        event.target.value,
-        setToPrefferedTimeZone(event.target.value),
-      );
+      await saveDateTime(event.target.value, selectedISO);
     } else {
       updateAnswerState("");
       await saveDateTime("", "");

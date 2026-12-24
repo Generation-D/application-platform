@@ -11,7 +11,7 @@ import { useAppDispatch, useAppSelector } from "@/store/store";
 
 import { DefaultQuestionTypeProps } from "./questiontypes";
 import { AwaitingChild } from "../layout/awaiting";
-import { withSaveFeedback } from "@/utils/saveFeedback";
+import { createOptimisticSave } from "@/utils/saveFeedback";
 
 const log = createLogger("components/questiontypes/checkbox_questiontype");
 
@@ -40,6 +40,7 @@ const CheckBoxQuestionType: React.FC<CheckBoxQuestionTypeProps> = ({
     (state) => state.answerReducer[questionid]?.answervalue || false,
   );
   const [isLoading, setIsLoading] = useState(true);
+  const [optimisticSave] = useState(() => createOptimisticSave(false));
 
   const updateAnswerState = useCallback(
     (answer: boolean, answerid?: string) => {
@@ -62,6 +63,7 @@ const CheckBoxQuestionType: React.FC<CheckBoxQuestionTypeProps> = ({
           questionid,
           applicationid,
         );
+        optimisticSave.setSaved(savedAnswer.checked);
         updateAnswerState(savedAnswer.checked, savedAnswer.answerid);
       } catch (error) {
         log.error(JSON.stringify(error));
@@ -77,16 +79,17 @@ const CheckBoxQuestionType: React.FC<CheckBoxQuestionTypeProps> = ({
     selectedCondChoice,
     applicationid,
     updateAnswerState,
+    optimisticSave,
   ]);
 
-  const handleChange = async () => {
+  const handleChange = () => {
     if (!iseditable) {
       return;
     }
     const newAnswer = !answer;
-    if (await withSaveFeedback(saveCheckBoxAnswer(newAnswer, questionid))) {
-      updateAnswerState(newAnswer);
-    }
+    void optimisticSave.save(newAnswer, updateAnswerState, () =>
+      saveCheckBoxAnswer(newAnswer, questionid),
+    );
   };
 
   return (
@@ -108,7 +111,6 @@ const CheckBoxQuestionType: React.FC<CheckBoxQuestionTypeProps> = ({
               type="checkbox"
               checked={answer as boolean}
               onChange={handleChange}
-              onClick={handleChange}
               className={`w-5 h-4 text-secondary bg-gray-100 border-gray-300 rounded focus:ring-secondary focus:ring-2 ${
                 iseditable ? "cursor-pointer" : "cursor-not-allowed"
               }`}
