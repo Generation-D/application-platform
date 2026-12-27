@@ -4,6 +4,11 @@ const signUp = vi.fn();
 const getUser = vi.fn();
 const resetPasswordForEmail = vi.fn();
 const fetchRegistrationStatus = vi.fn();
+const listBuckets = vi.fn();
+const listObjects = vi.fn();
+const removeObjects = vi.fn();
+const deleteAuthUser = vi.fn();
+const upsertApplication = vi.fn();
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
@@ -11,7 +16,18 @@ vi.mock("@/supabase-utils/cookiesUtilClient", () => ({
   getSupabaseCookiesUtilClient: async () => ({
     auth: { signUp, getUser, resetPasswordForEmail },
   }),
-  getSupabaseServiceRoleClient: vi.fn(),
+  getSupabaseServiceRoleClient: () => ({
+    storage: {
+      listBuckets,
+      from: (bucket: string) => ({
+        list: (path: string, options: object) =>
+          listObjects(bucket, path, options),
+        remove: (names: string[]) => removeObjects(bucket, names),
+      }),
+    },
+    auth: { admin: { deleteUser: deleteAuthUser } },
+    from: () => ({ upsert: upsertApplication }),
+  }),
 }));
 vi.mock("@/actions/phase", () => ({
   fetch_registration_status: fetchRegistrationStatus,
@@ -19,7 +35,7 @@ vi.mock("@/actions/phase", () => ({
 vi.mock("@/components/forms/signin-form", () => ({ messageType: {} }));
 vi.mock("@/components/forms/signup-form", () => ({}));
 
-const { sendResetPasswordLinkFromSettings, signUpUser } =
+const { deleteUser, sendResetPasswordLinkFromSettings, signUpUser } =
   await import("@/actions/auth");
 
 function validSignUpForm() {
@@ -61,6 +77,84 @@ describe("signUpUser registration deadline", () => {
 
     expect(signUp).not.toHaveBeenCalled();
     expect(result.message).toMatch(/geschlossen/);
+  });
+});
+
+describe("signUpUser with an already registered email", () => {
+  it("answers like a new signup, so the form does not reveal who has applied", async () => {
+    vi.stubEnv("NEXT_PUBLIC_SITE_URL", "http://localhost");
+    fetchRegistrationStatus.mockResolvedValue("open");
+    signUp.mockResolvedValue({
+      data: { user: { id: "1", identities: [] } },
+      error: null,
+    });
+
+    const result = await signUpUser(
+      { message: "", status: "" } as never,
+      validSignUpForm(),
+    );
+
+    expect(result.status).toBe("SUCCESS");
+    expect(upsertApplication).not.toHaveBeenCalled();
+  });
+});
+
+describe("deleteUser", () => {
+  const userId = "a0000000-0000-0000-0000-00000000000a";
+
+  beforeEach(() => {
+    getUser.mockReset().mockResolvedValue({
+      data: { user: { id: userId } },
+      error: null,
+    });
+    listBuckets.mockReset().mockResolvedValue({
+      data: [
+        { id: "image-q1" },
+        { id: "pdf-q2" },
+        { id: "evaluation-records" },
+      ],
+      error: null,
+    });
+    listObjects.mockReset().mockImplementation(async (bucket: string) => ({
+      data:
+        bucket === "image-q1"
+          ? [
+              { name: `${userId}_photo.png` },
+              { name: `a0000000-0000-0000-0000-00000000000ab_other.png` },
+            ]
+          : [],
+      error: null,
+    }));
+    removeObjects.mockReset().mockResolvedValue({ error: null });
+    deleteAuthUser.mockReset().mockResolvedValue({ error: null });
+  });
+
+  it("removes only the user's own uploads before deleting the account", async () => {
+    const result = await deleteUser();
+
+    expect(result.status).toBe("SUCCESS");
+    expect(listObjects).not.toHaveBeenCalledWith(
+      "evaluation-records",
+      expect.anything(),
+      expect.anything(),
+    );
+    expect(removeObjects).toHaveBeenCalledTimes(1);
+    expect(removeObjects).toHaveBeenCalledWith("image-q1", [
+      `${userId}_photo.png`,
+    ]);
+    expect(deleteAuthUser).toHaveBeenCalledWith(userId);
+    expect(removeObjects.mock.invocationCallOrder[0]).toBeLessThan(
+      deleteAuthUser.mock.invocationCallOrder[0],
+    );
+  });
+
+  it("keeps the account when its uploads cannot be removed", async () => {
+    removeObjects.mockResolvedValue({ error: new Error("storage down") });
+
+    const result = await deleteUser();
+
+    expect(result.status).toBe("ERROR");
+    expect(deleteAuthUser).not.toHaveBeenCalled();
   });
 });
 
