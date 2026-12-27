@@ -96,10 +96,11 @@ export async function signUpUser(
       userData.user.identities &&
       userData.user.identities.length === 0
     ) {
-      log.debug("It already exists an Profile with this Email Address.");
+      // Same answer as a new signup, so the form does not reveal who has applied.
+      log.debug("Signup for an already registered email");
       return {
-        message: "Es existiert bereits ein Profil mit dieser Email Adresse!",
-        status: "ERROR",
+        message: `Wir haben dir eine Email geschickt!`,
+        status: "SUCCESS",
       };
     }
     const supabaseAdmin = getSupabaseServiceRoleClient();
@@ -239,6 +240,32 @@ export async function sendResetPasswordLink(
   }
 }
 
+async function removeUploadsOf(
+  supabaseAdmin: ReturnType<typeof getSupabaseServiceRoleClient>,
+  userId: string,
+) {
+  const { data: buckets, error: bucketError } =
+    await supabaseAdmin.storage.listBuckets();
+  if (bucketError) throw bucketError;
+  const prefix = `${userId}_`;
+  for (const bucket of buckets) {
+    if (!/^(image|pdf|video)-/.test(bucket.id)) continue;
+    const storage = supabaseAdmin.storage.from(bucket.id);
+    const { data: objects, error: listError } = await storage.list("", {
+      search: prefix,
+      limit: 1000,
+    });
+    if (listError) throw listError;
+    // search is a case-insensitive prefix match.
+    const names = objects
+      .map((object) => object.name)
+      .filter((name) => name.startsWith(prefix));
+    if (names.length === 0) continue;
+    const { error: removeError } = await storage.remove(names);
+    if (removeError) throw removeError;
+  }
+}
+
 export async function deleteUser(): Promise<{
   message: string;
   status: string;
@@ -252,6 +279,7 @@ export async function deleteUser(): Promise<{
     }
     log.info(`Deleting user ${userData.user.id}`);
     const supabaseAdmin = getSupabaseServiceRoleClient();
+    await removeUploadsOf(supabaseAdmin, userData.user.id);
     const { error: deleteUserError } =
       await supabaseAdmin.auth.admin.deleteUser(userData.user!.id);
     if (deleteUserError) {

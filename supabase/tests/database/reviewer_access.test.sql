@@ -19,6 +19,8 @@ insert into public.phase_table (phaseid, phasename, phaselabel, phaseorder, star
 values ('f0000000-0000-0000-0000-000000000001', 'review-access-test', 'Test', 999, now(), now() + interval '1 day', false);
 insert into public.question_table (questionid, questiontype, questionorder, phaseid, mandatory, questiontext)
 values ('f0000000-0000-0000-0000-000000000002', 'shortText', 0, 'f0000000-0000-0000-0000-000000000001', false, 'Test');
+insert into public.short_text_question_table (questionid, maxtextlength)
+values ('f0000000-0000-0000-0000-000000000002', 100);
 insert into public.answer_table (answerid, questionid, applicationid, created, lastupdated)
 select applicationid, 'f0000000-0000-0000-0000-000000000002', applicationid, now(), now()
 from public.application_table where applicationid in ('e0000000-0000-0000-0000-000000000002', 'e0000000-0000-0000-0000-000000000003');

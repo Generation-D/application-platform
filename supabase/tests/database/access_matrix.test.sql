@@ -80,6 +80,8 @@ insert into public.question_table (questionid, questiontype, questionorder, phas
   (pg_temp.closed_question(), pg_temp.short_text(), 0, pg_temp.finished_phase(), false, 'Closed'),
   (pg_temp.closed_question_2(), pg_temp.short_text(), 1, pg_temp.finished_phase(), false, 'Closed 2'),
   (pg_temp.next_question(), pg_temp.short_text(), 0, pg_temp.next_phase(), false, 'Next');
+insert into public.short_text_question_table (questionid, maxtextlength)
+select questionid, 100 from public.question_table where phaseid in (pg_temp.open_phase(), pg_temp.finished_phase(), pg_temp.next_phase());
 
 insert into public.answer_table (answerid, questionid, applicationid, created, lastupdated) values
   (pg_temp.answer_a(), pg_temp.question_1(), pg_temp.application_a(), now(), now()),
